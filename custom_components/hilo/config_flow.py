@@ -83,7 +83,6 @@ class HiloFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
     async def async_step_user(self, user_input=None) -> FlowResult:
         """Handle a flow initialized by the user."""
-        await self.async_set_unique_id(DOMAIN)
 
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
@@ -128,6 +127,12 @@ class HiloFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
     async def async_oauth_create_entry(self, data: dict) -> FlowResult:
         """Create an oauth config entry or update existing entry for reauth."""
+        token = data["token"]["access_token"]
+        decoded_token = jwt.decode(token, options={"verify_signature": False})
+        location_hilo_id = decoded_token["urn:com:hiloenergie:location_hilo_id"][0]
+
+        await self.async_set_unique_id(location_hilo_id)
+
         if self._reauth_entry:
             self.hass.config_entries.async_update_entry(self._reauth_entry, data=data)
             await self.hass.config_entries.async_reload(self._reauth_entry.entry_id)
