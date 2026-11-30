@@ -7,13 +7,12 @@ from typing import Any
 
 from awesomeversion import AwesomeVersion
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
 from homeassistant.const import CONF_SCAN_INTERVAL, __version__ as HAVERSION
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.config_entry_oauth2_flow import AbstractOAuth2FlowHandler
-import jwt
 import voluptuous as vol
 
 from .const import (
@@ -36,6 +35,7 @@ from .const import (
     MIN_SCAN_INTERVAL,
 )
 from .oauth2 import AuthCodeWithPKCEImplementation
+from .util import email_from_token, location_hilo_id_from_token
 
 STEP_OPTION_SCHEMA = vol.Schema(
     {
@@ -128,26 +128,19 @@ class HiloFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
     async def async_oauth_create_entry(self, data: dict) -> FlowResult:
         """Create an oauth config entry or update existing entry for reauth."""
-        token = data["token"]["access_token"]
-        decoded_token = jwt.decode(token, options={"verify_signature": False})
-        location_hilo_id = decoded_token[
-            "urn:com:hiloenergie:profile:location_hilo_id"
-        ][0]
+        access_token = data["token"]["access_token"]
+        await self.async_set_unique_id(location_hilo_id_from_token(access_token))
 
-        await self.async_set_unique_id(location_hilo_id)
+        if self.source == SOURCE_REAUTH:
+            reauth_entry = self._get_reauth_entry()
+            if reauth_entry.unique_id != DOMAIN:
+                self._abort_if_unique_id_mismatch(reason="wrong_account")
+            return self.async_update_reload_and_abort(
+                reauth_entry, unique_id=self.unique_id, data=data
+            )
 
-        if self._reauth_entry:
-            self.hass.config_entries.async_update_entry(self._reauth_entry, data=data)
-            await self.hass.config_entries.async_reload(self._reauth_entry.entry_id)
-            return self.async_abort(reason="reauth_successful")
-
-        LOG.debug("Creating entry: %s", data)
-
-        token = data["token"]["access_token"]
-        decoded_token = jwt.decode(token, options={"verify_signature": False})
-        email = decoded_token["email"]
-
-        return self.async_create_entry(title=email, data=data)
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(title=email_from_token(access_token), data=data)
 
 
 class HiloOptionsFlowHandler(config_entries.OptionsFlow):
