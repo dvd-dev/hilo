@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import jwt
 
+# TODO: Move these functions to python-hilo and delete this file
 LOCATION_HILO_ID_CLAIM = "urn:com:hiloenergie:profile:location_hilo_id"
 
 
