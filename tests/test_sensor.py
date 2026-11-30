@@ -32,7 +32,12 @@ from custom_components.hilo.const import (
     MAX_SUB_INTERVAL,
 )
 
-from . import setup_with_selected_platforms
+from . import (
+    TEST_EMAIL,
+    TEST_LOCATION_HILO_ID,
+    make_token,
+    setup_with_selected_platforms,
+)
 
 SMART_PLUG_ENERGY_ENTITY_ID = "sensor.smart_plug_hilo_energy"
 SMART_PLUG_DEVICE_ID = 111004
@@ -78,10 +83,12 @@ def mock_config_entry() -> MockConfigEntry:
     """Return a config entry with energy meter generation enabled."""
     return MockConfigEntry(
         domain=DOMAIN,
-        data={"auth_implementation": "hilo", "token": "123"},
+        title=TEST_EMAIL,
+        data={"auth_implementation": DOMAIN, "token": make_token()},
         options={CONF_GENERATE_ENERGY_METERS: True},
-        unique_id="hilo",
+        unique_id=TEST_LOCATION_HILO_ID,
         version=2,
+        minor_version=2,
     )
 
 
