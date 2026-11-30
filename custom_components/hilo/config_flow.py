@@ -129,7 +129,9 @@ class HiloFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
         """Create an oauth config entry or update existing entry for reauth."""
         token = data["token"]["access_token"]
         decoded_token = jwt.decode(token, options={"verify_signature": False})
-        location_hilo_id = decoded_token["urn:com:hiloenergie:location_hilo_id"][0]
+        location_hilo_id = decoded_token[
+            "urn:com:hiloenergie:profile:location_hilo_id"
+        ][0]
 
         await self.async_set_unique_id(location_hilo_id)
 
