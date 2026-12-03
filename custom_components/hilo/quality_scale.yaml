@@ -25,9 +25,7 @@ rules:
   docs-conditions:
     status: exempt
     comment: The integration does not provide conditions.
-  entity-event-setup:
-    status: todo
-    comment: Reward and challenge sensors register SignalR listeners in __init__, not async_added_to_hass.
+  entity-event-setup: done
   entity-unique-id: done
   has-entity-name: todo
   runtime-data: done
