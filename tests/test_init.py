@@ -2,6 +2,7 @@
 
 from unittest.mock import MagicMock
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -19,6 +20,24 @@ from . import setup_with_selected_platforms
 async def test_async_setup(hass):
     """Test the component gets setup."""
     assert await async_setup_component(hass, DOMAIN, {}) is True
+
+
+async def test_setup_entry_from_newer_minor_version(
+    hass: HomeAssistant, mock_api: MagicMock
+) -> None:
+    """Test an entry migrated by a newer release still loads after a downgrade."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"auth_implementation": "hilo", "token": "123"},
+        unique_id="hilo",
+        version=2,
+        minor_version=2,
+    )
+
+    await setup_with_selected_platforms(hass, entry, [], mock_api)
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert (entry.version, entry.minor_version) == (2, 2)
 
 
 @pytest.mark.parametrize(

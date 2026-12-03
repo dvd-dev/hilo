@@ -388,10 +388,8 @@ async def async_migrate_entry(hass, config_entry: ConfigEntry):
     """Migrate old entry."""
     LOG.debug("Migrating from version %s", config_entry.version)
 
-    if config_entry.version > 1:
-        # This means the user has downgraded from a future version
-        return False
-
+    # Home Assistant already refuses a newer major version. A newer minor
+    # version stays compatible, so a downgrade keeps working.
     if config_entry.version == 1:
         config_entry.version = 2
         hass.config_entries.async_update_entry(
