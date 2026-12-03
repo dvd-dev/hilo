@@ -776,7 +776,6 @@ class HiloRewardSensor(HiloEntity, RestoreEntity, SensorEntity):
         self._history = []
         self._events_to_poll = dict()
         self.async_update = Throttle(self.scan_interval)(self._async_update)
-        hilo.register_signalr_listener(self)
 
         # When we update the list of reward history, we can end up making
         # hundreds of calls to _save_history in a very short amount of time.
@@ -818,6 +817,7 @@ class HiloRewardSensor(HiloEntity, RestoreEntity, SensorEntity):
     async def async_added_to_hass(self):
         """Handle entity about to be added to hass event."""
         await super().async_added_to_hass()
+        self.async_on_remove(self._hilo.register_signalr_listener(self))
         last_state = await self.async_get_last_state()
         if last_state:
             self._last_update = dt_util.utcnow()
@@ -1032,7 +1032,6 @@ class HiloChallengeSensor(HiloEntity, SensorEntity):
         self.async_update = Throttle(timedelta(seconds=MIN_SCAN_INTERVAL))(
             self._async_update
         )
-        hilo.register_signalr_listener(self)
 
     async def handle_challenge_added(self, event_data):
         """Handle new challenge event."""
@@ -1226,6 +1225,7 @@ class HiloChallengeSensor(HiloEntity, SensorEntity):
     async def async_added_to_hass(self):
         """Handle entity about to be added to hass event."""
         await super().async_added_to_hass()
+        self.async_on_remove(self._hilo.register_signalr_listener(self))
 
         await self._hilo.subscribe_to_challengelist()
 
