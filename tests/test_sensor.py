@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.sensor import (
+    ATTR_LAST_RESET,
     DOMAIN as SENSOR_DOMAIN,
     SensorExtraStoredData,
 )
@@ -49,6 +50,7 @@ ENERGY_SENSOR_ENTITY_IDS = (
     "sensor.water_heater_controller_hilo_energy",
     "sensor.calypso_water_heater_hilo_energy",
 )
+COST_TOTAL_ENTITY_ID = "sensor.hilo_cost_total"
 HUMIDITY_ENTITY_ID = "sensor.thermostat_1_humidity"
 HUMIDITY_UNIQUE_ID = "1a2b3c4d5e6f-humidity"
 
@@ -436,3 +438,33 @@ async def test_humidity_sensor_unknown_when_reading_missing(
     state = hass.states.get(HUMIDITY_ENTITY_ID)
     assert state is not None
     assert state.state == STATE_UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "expected_last_reset"),
+    [
+        pytest.param(timedelta(0), "2026-10-28T00:00:00-07:00", id="same_day"),
+        pytest.param(timedelta(days=1), "2026-10-29T00:00:00-07:00", id="next_day"),
+    ],
+)
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_cost_total_last_reset_is_local_midnight(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    elapsed: timedelta,
+    expected_last_reset: str,
+) -> None:
+    """Test the total cost sensor resets at the start of each local day."""
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+
+    freezer.tick(elapsed)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    state = hass.states.get(COST_TOTAL_ENTITY_ID)
+    assert state is not None
+    assert state.attributes[ATTR_LAST_RESET] == expected_last_reset

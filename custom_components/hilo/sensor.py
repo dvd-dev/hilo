@@ -1404,6 +1404,16 @@ class HiloCostTotalSensor(HiloEntity, SensorEntity):
         return
 
     @property
+    def last_reset(self) -> datetime:
+        """Return the start of the current cost cycle (midnight today).
+
+        The total restarts at midnight: the daily energy meters reset and
+        the prorated access fee starts over. Without last_reset, Home
+        Assistant reads that drop as a negative cost.
+        """
+        return dt_util.start_of_local_day()
+
+    @property
     def tariff_config(self):
         """Return the active tariff configuration."""
         return self._hilo.get_tariff_config()
