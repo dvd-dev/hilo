@@ -27,6 +27,24 @@ async def test_async_setup(hass):
     assert await async_setup_component(hass, DOMAIN, {}) is True
 
 
+async def test_setup_entry_from_newer_minor_version(
+    hass: HomeAssistant, mock_api: MagicMock
+) -> None:
+    """Test an entry migrated by a newer release still loads after a downgrade."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"auth_implementation": "hilo", "token": "123"},
+        unique_id="hilo",
+        version=2,
+        minor_version=3,
+    )
+
+    await setup_with_selected_platforms(hass, entry, [], mock_api)
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert (entry.version, entry.minor_version) == (2, 3)
+
+
 @pytest.mark.parametrize(
     ("identifier", "expected_success"),
     [
