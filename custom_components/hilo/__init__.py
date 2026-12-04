@@ -393,8 +393,11 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
         config_entry.minor_version,
     )
 
-    # Home Assistant already refuses a newer major version. A newer minor
-    # version stays compatible, so a downgrade keeps working.
+    # A newer minor version stays compatible, so a downgrade keeps working.
+    # TODO: Remove once support for Home Assistant <2026.7 is dropped
+    if config_entry.version > HiloFlowHandler.VERSION:
+        return False
+
     if config_entry.version == 1:
         hass.config_entries.async_update_entry(
             config_entry,
