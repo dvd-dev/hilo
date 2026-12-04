@@ -1,12 +1,15 @@
 """Test component setup."""
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
-from homeassistant.config_entries import ConfigEntryState
+from aiohttp import ClientConnectionError, ClientResponseError
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
+from pyhilo.exceptions import InvalidCredentialsError, RequestError
 from pyhilo.signalr import SignalREvent
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -20,6 +23,57 @@ from . import setup_with_selected_platforms
 async def test_async_setup(hass):
     """Test the component gets setup."""
     assert await async_setup_component(hass, DOMAIN, {}) is True
+
+
+def _client_response_error(status: int) -> ClientResponseError:
+    return ClientResponseError(request_info=MagicMock(), history=(), status=status)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(ConfigEntryNotReady(), id="token_refresh_not_ready"),
+        pytest.param(RequestError("boom"), id="hilo_request_error"),
+        pytest.param(_client_response_error(503), id="server_error"),
+        pytest.param(ClientConnectionError(), id="connection_error"),
+        pytest.param(TimeoutError(), id="timeout"),
+    ],
+)
+async def test_setup_entry_retries_on_transient_error(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, error: Exception
+) -> None:
+    """Test setup is retried when Hilo or the network is unavailable."""
+    mock_config_entry.add_to_hass(hass)
+
+    with patch("custom_components.hilo.API.async_create", side_effect=error):
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+
+    assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(ConfigEntryAuthFailed(), id="token_refresh_auth_failed"),
+        pytest.param(InvalidCredentialsError(), id="invalid_credentials"),
+        pytest.param(_client_response_error(400), id="token_refresh_bad_request"),
+        pytest.param(_client_response_error(401), id="token_refresh_unauthorized"),
+    ],
+)
+async def test_setup_entry_starts_reauth_on_auth_error(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, error: Exception
+) -> None:
+    """Test a reauth flow is started when the credentials are rejected."""
+    mock_config_entry.add_to_hass(hass)
+
+    with patch("custom_components.hilo.API.async_create", side_effect=error):
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert [
+        flow["context"]["source"]
+        for flow in mock_config_entry.async_get_active_flows(hass, {SOURCE_REAUTH})
+    ] == [SOURCE_REAUTH]
 
 
 async def test_setup_entry_from_newer_minor_version(
