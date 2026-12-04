@@ -23,6 +23,8 @@ from syrupy.types import SerializableData
 
 from custom_components.hilo.const import DOMAIN
 
+from . import TEST_EMAIL, TEST_LOCATION_HILO_ID, make_token
+
 
 class CrossVersionSnapshotSerializer(HomeAssistantSnapshotSerializer):
     """Normalize internal HA data structures across Python 3.13 and 3.14 (HA 2026.3+)."""
@@ -89,9 +91,11 @@ def mock_config_entry() -> MockConfigEntry:
     """Return the default mocked config entry."""
     return MockConfigEntry(
         domain=DOMAIN,
-        data={"auth_implementation": "hilo", "token": "123"},
-        unique_id="hilo",
+        title=TEST_EMAIL,
+        data={"auth_implementation": DOMAIN, "token": make_token()},
+        unique_id=TEST_LOCATION_HILO_ID,
         version=2,
+        minor_version=2,
     )
 
 
