@@ -27,7 +27,7 @@ from homeassistant.const import (
     Platform,
     __short_version__ as current_version,
 )
-from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import (
     config_entry_oauth2_flow,
@@ -481,10 +481,17 @@ class Hilo:
         if self._api.log_traces:
             LOG.debug("Heartbeat: %s", time_diff(heartbeat_time, event.timestamp))
 
-    def register_signalr_listener(self, listener):
-        """Register a listener for SignalR events."""
+    @callback
+    def register_signalr_listener(self, listener: object) -> CALLBACK_TYPE:
+        """Register a listener for SignalR events and return its remover."""
         LOG.debug("Registering SignalR listener: %s", listener.__class__.__name__)
         self._signalr_listeners.append(listener)
+
+        @callback
+        def _remove_listener() -> None:
+            self._signalr_listeners.remove(listener)
+
+        return _remove_listener
 
     async def _handle_signalr_message(self, event):
         """Process SignalR messages and notify listeners."""

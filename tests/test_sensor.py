@@ -32,6 +32,7 @@ from custom_components.hilo.const import (
     HILO_ENERGY_TOTAL,
     MAX_SUB_INTERVAL,
 )
+from custom_components.hilo.sensor import HiloChallengeSensor, HiloRewardSensor
 
 from . import (
     TEST_EMAIL,
@@ -468,3 +469,43 @@ async def test_cost_total_last_reset_is_local_midnight(
     state = hass.states.get(COST_TOTAL_ENTITY_ID)
     assert state is not None
     assert state.attributes[ATTR_LAST_RESET] == expected_last_reset
+
+
+@pytest.mark.parametrize(
+    "sensor_class",
+    [
+        pytest.param(HiloRewardSensor, id="reward"),
+        pytest.param(HiloChallengeSensor, id="challenge"),
+    ],
+)
+async def test_signalr_listener_registered_when_added(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    sensor_class: type[HiloRewardSensor | HiloChallengeSensor],
+) -> None:
+    """Test the sensor listens to SignalR events once added to Home Assistant."""
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+
+    listeners = mock_config_entry.runtime_data._signalr_listeners
+    assert [type(listener) for listener in listeners].count(sensor_class) == 1
+
+
+async def test_signalr_listeners_removed_on_unload(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+) -> None:
+    """Test unloading the entry stops the sensors from listening to SignalR events."""
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+    hilo = mock_config_entry.runtime_data
+
+    with patch("custom_components.hilo.PLATFORMS", [Platform.SENSOR]):
+        assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hilo._signalr_listeners == []
