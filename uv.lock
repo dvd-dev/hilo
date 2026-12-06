@@ -2594,7 +2594,7 @@ test = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-homeassistant-custom-component", specifier = ">=0.13.0" },
-    { name = "python-hilo", specifier = "==2026.11.3" },
+    { name = "python-hilo", specifier = "==2026.12.1" },
     { name = "ruff", specifier = ">=0.17.6" },
 ]
 
@@ -5451,7 +5451,7 @@ wheels = [
 
 [[package]]
 name = "python-hilo"
-version = "2026.11.3"
+version = "2026.12.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiofiles" },
@@ -5466,9 +5466,9 @@ dependencies = [
     { name = "pyyaml", version = "6.0.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13.2'" },
     { name = "pyyaml", version = "6.0.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13.2'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c3/47/1b22bd77d9a91eb23c653aed6eb3ef4223172b085463f36d4c043d6de0e8/python_hilo-2026.11.3.tar.gz", hash = "sha256:ed0fdb69635bba98d7ecfcbd49bc0bcacfc676f08184baf6008b343d4ec90073", size = 147271, upload-time = "2026-11-25T01:38:50.286Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f0/ea/d0b8dbebeaf7002f3dc3bf34ffcb44b2a944e3ad4e0e0b598edd32a98723/python_hilo-2026.12.1.tar.gz", hash = "sha256:087aaa81120501a51b04680139561b98153f5b83e60df9f64a5764e14d66306b", size = 151277, upload-time = "2026-12-06T18:02:35.853Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e3/12/f9843128e39afcacdd84fb9b3aeacc49ecba70338bb945b1596bbcbeda06/python_hilo-2026.11.3-py3-none-any.whl", hash = "sha256:976453112310de4177886e5d2bd8bce86d10591aa99f8fd18832b8cb07fa9f7e", size = 43223, upload-time = "2026-11-25T01:38:49.156Z" },
+    { url = "https://files.pythonhosted.org/packages/72/cd/624bfeb2b80ba1e252fcf22dad0a9cb00bf6e007cac3f5c920f1fa5047f3/python_hilo-2026.12.1-py3-none-any.whl", hash = "sha256:5192c5dde639c6187eceb36694437f6bca3bf0840ef8fc5a6f8dac73a69783a7", size = 43971, upload-time = "2026-12-06T18:02:34.911Z" },
 ]
 
 [[package]]
