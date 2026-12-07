@@ -14,7 +14,7 @@
 
 **Intégration Non-officelle**
 
-Ceci est une intégration non-officielle. Il y aura probablement des bogues, irritants, etc. Merci pour votre patience et d'ouvrir des "Issues".
+Ceci est une intégration non-officielle, maintenue par la communauté. Il y aura probablement des bogues, irritants, etc. Merci pour votre patience et d'ouvrir des "Issues".
 
 Merci de consulter le [Wiki](https://github.com/dvd-dev/hilo/wiki) avant de créer des "Issues", plusieurs questions communes s'y trouvent.
 
