@@ -13,9 +13,9 @@
 [![Installations (analytics)][installs-shield]][analytics]
 
 
-**BETA**
+**Unofficial integration**
 
-This is a Beta version. There will likely be bugs, issues, etc. Thank you for your patience and for opening "Issues".
+This is a an unofficial integration, maintained by the community. There will likely be bugs, issues, etc. Thank you for your patience and for opening "Issues".
 
 
 Please consult the [Wiki](https://github.com/dvd-dev/hilo/wiki) before opening issues, a lot of common questions are answered there.
