@@ -7,13 +7,12 @@ from typing import Any
 
 from awesomeversion import AwesomeVersion
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
 from homeassistant.const import CONF_SCAN_INTERVAL, __version__ as HAVERSION
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.config_entry_oauth2_flow import AbstractOAuth2FlowHandler
-import jwt
 import voluptuous as vol
 
 from .const import (
@@ -36,6 +35,7 @@ from .const import (
     MIN_SCAN_INTERVAL,
 )
 from .oauth2 import AuthCodeWithPKCEImplementation
+from .util import email_from_token, location_hilo_id_from_token
 
 STEP_OPTION_SCHEMA = vol.Schema(
     {
@@ -78,12 +78,12 @@ class HiloFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
     DOMAIN = DOMAIN
     VERSION = 2
+    MINOR_VERSION = 2
 
     _reauth_entry: ConfigEntry | None = None
 
     async def async_step_user(self, user_input=None) -> FlowResult:
         """Handle a flow initialized by the user."""
-        await self.async_set_unique_id(DOMAIN)
 
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
@@ -128,17 +128,20 @@ class HiloFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
     async def async_oauth_create_entry(self, data: dict) -> FlowResult:
         """Create an oauth config entry or update existing entry for reauth."""
-        if self._reauth_entry:
-            self.hass.config_entries.async_update_entry(self._reauth_entry, data=data)
-            await self.hass.config_entries.async_reload(self._reauth_entry.entry_id)
-            return self.async_abort(reason="reauth_successful")
+        access_token = data["token"]["access_token"]
+        await self.async_set_unique_id(location_hilo_id_from_token(access_token))
 
-        LOG.debug("Creating entry: %s", data)
+        if self.source == SOURCE_REAUTH:
+            reauth_entry = self._get_reauth_entry()
+            if reauth_entry.unique_id != DOMAIN:
+                self._abort_if_unique_id_mismatch(reason="wrong_account")
+            return self.async_update_reload_and_abort(
+                reauth_entry, unique_id=self.unique_id, data=data
+            )
 
-        token = data["token"]["access_token"]
-        decoded_token = jwt.decode(token, options={"verify_signature": False})
-        email = decoded_token["email"]
-
+        self._abort_if_unique_id_configured()
+        email = email_from_token(access_token)
+        LOG.debug("Creating entry for %s", email)
         return self.async_create_entry(title=email, data=data)
 
 

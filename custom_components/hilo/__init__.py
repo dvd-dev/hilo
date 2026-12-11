@@ -75,6 +75,7 @@ from .const import (
 )
 from .coordinator import HiloCoordinator
 from .oauth2 import AuthCodeWithPKCEImplementation
+from .util import InvalidTokenError, location_hilo_id_from_token
 
 if TYPE_CHECKING:
     from .sensor import HiloChallengeSensor
@@ -391,20 +392,50 @@ async def async_remove_config_entry_device(
     )
 
 
-async def async_migrate_entry(hass, config_entry: ConfigEntry):
+async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
     """Migrate old entry."""
-    LOG.debug("Migrating from version %s", config_entry.version)
+    LOG.debug(
+        "Migrating from version %s.%s",
+        config_entry.version,
+        config_entry.minor_version,
+    )
 
-    # Home Assistant already refuses a newer major version. A newer minor
-    # version stays compatible, so a downgrade keeps working.
+    # A newer minor version stays compatible, so a downgrade keeps working.
+    # TODO: Remove once support for Home Assistant <2026.7 is dropped
+    if config_entry.version > HiloFlowHandler.VERSION:
+        return False
+
     if config_entry.version == 1:
-        config_entry.version = 2
         hass.config_entries.async_update_entry(
-            config_entry, unique_id="hilo", data={"auth_implementation": "hilo"}
+            config_entry,
+            unique_id=DOMAIN,
+            data={"auth_implementation": DOMAIN},
+            version=2,
+            minor_version=1,
         )
 
-    LOG.debug("Migration to version %s successful", config_entry.version)
+    if config_entry.minor_version < 2 and "token" in config_entry.data:
+        try:
+            unique_id = location_hilo_id_from_token(
+                config_entry.data["token"]["access_token"]
+            )
+        except InvalidTokenError:
+            # Raising here would block setup; staying on minor version 1 retries
+            # the migration at the next startup, with a refreshed token.
+            LOG.warning(
+                "Could not read the location from the stored token; "
+                "keeping the legacy unique ID until the next startup"
+            )
+            return True
+        hass.config_entries.async_update_entry(
+            config_entry, unique_id=unique_id, minor_version=2
+        )
 
+    LOG.debug(
+        "Migration to version %s.%s successful",
+        config_entry.version,
+        config_entry.minor_version,
+    )
     return True
 
 

@@ -4,11 +4,12 @@ from unittest.mock import MagicMock, patch
 
 from aiohttp import ClientConnectionError, ClientResponseError
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
-from homeassistant.const import Platform
+from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
+import jwt
 from pyhilo.exceptions import InvalidCredentialsError, RequestError
 from pyhilo.signalr import SignalREvent
 import pytest
@@ -16,8 +17,15 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
 from custom_components.hilo.const import CONF_TRACK_UNKNOWN_SOURCES, DOMAIN
+from custom_components.hilo.util import LOCATION_HILO_ID_CLAIM
 
-from . import setup_with_selected_platforms
+from . import (
+    TEST_EMAIL,
+    TEST_JWT_SECRET,
+    TEST_LOCATION_HILO_ID,
+    make_token,
+    setup_with_selected_platforms,
+)
 
 
 async def test_async_setup(hass):
@@ -85,13 +93,13 @@ async def test_setup_entry_from_newer_minor_version(
         data={"auth_implementation": "hilo", "token": "123"},
         unique_id="hilo",
         version=2,
-        minor_version=2,
+        minor_version=3,
     )
 
     await setup_with_selected_platforms(hass, entry, [], mock_api)
 
     assert entry.state is ConfigEntryState.LOADED
-    assert (entry.version, entry.minor_version) == (2, 2)
+    assert (entry.version, entry.minor_version) == (2, 3)
 
 
 @pytest.mark.parametrize(
@@ -208,3 +216,113 @@ async def test_signalr_device_values_update_entity_state(
     state = hass.states.get("sensor.thermostat_1_temperature")
     assert state is not None
     assert state.state == "21.5"
+
+
+@pytest.mark.usefixtures("mock_setup_entry")
+@pytest.mark.parametrize(
+    ("version", "minor_version", "data", "expected"),
+    [
+        pytest.param(
+            2,
+            1,
+            {"auth_implementation": DOMAIN, "token": make_token()},
+            (2, 2, TEST_LOCATION_HILO_ID),
+            id="v2.1_with_token_adopts_location_hilo_id",
+        ),
+        pytest.param(
+            2,
+            1,
+            {"auth_implementation": DOMAIN},
+            (2, 1, DOMAIN),
+            id="v2.1_without_token_waits_for_reauth",
+        ),
+        pytest.param(
+            1,
+            1,
+            {CONF_USERNAME: TEST_EMAIL, CONF_PASSWORD: "mock-password"},
+            (2, 1, DOMAIN),
+            id="v1_password_entry_waits_for_reauth",
+        ),
+    ],
+)
+async def test_migrate_entry(
+    hass: HomeAssistant,
+    version: int,
+    minor_version: int,
+    data: dict[str, str | dict[str, str | int]],
+    expected: tuple[int, int, str],
+) -> None:
+    """Test entries migrate to a location-based unique ID when a token is stored."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=data,
+        unique_id=DOMAIN,
+        version=version,
+        minor_version=minor_version,
+    )
+    entry.add_to_hass(hass)
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert (entry.version, entry.minor_version, entry.unique_id) == expected
+
+
+@pytest.mark.usefixtures("mock_setup_entry")
+@pytest.mark.parametrize(
+    "access_token",
+    [
+        pytest.param(
+            jwt.encode({"email": TEST_EMAIL}, TEST_JWT_SECRET, algorithm="HS256"),
+            id="missing_location_claim",
+        ),
+        pytest.param(
+            jwt.encode(
+                {LOCATION_HILO_ID_CLAIM: []}, TEST_JWT_SECRET, algorithm="HS256"
+            ),
+            id="empty_location_claim",
+        ),
+        pytest.param("not-a-jwt", id="malformed_token"),
+    ],
+)
+async def test_migrate_entry_with_unreadable_token(
+    hass: HomeAssistant, access_token: str
+) -> None:
+    """Test an unreadable token keeps the legacy unique ID without blocking setup."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            "auth_implementation": DOMAIN,
+            "token": {**make_token(), "access_token": access_token},
+        },
+        unique_id=DOMAIN,
+        version=2,
+        minor_version=1,
+    )
+    entry.add_to_hass(hass)
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert (entry.state, entry.minor_version, entry.unique_id) == (
+        ConfigEntryState.LOADED,
+        1,
+        DOMAIN,
+    )
+
+
+@pytest.mark.usefixtures("mock_setup_entry")
+async def test_migrate_entry_from_future_version(hass: HomeAssistant) -> None:
+    """Test an entry from a newer integration version is not downgraded."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"auth_implementation": DOMAIN, "token": make_token()},
+        unique_id=TEST_LOCATION_HILO_ID,
+        version=3,
+    )
+    entry.add_to_hass(hass)
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.MIGRATION_ERROR
