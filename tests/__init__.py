@@ -13,6 +13,7 @@ from custom_components.hilo.util import LOCATION_HILO_ID_CLAIM
 TEST_EMAIL = "user@example.com"
 TEST_LOCATION_HILO_ID = "urn:hilo:test:location-1"
 OTHER_LOCATION_HILO_ID = "urn:hilo:test:location-2"
+TEST_JWT_SECRET = "test-secret-with-at-least-32-bytes!!"
 
 
 def make_access_token(
@@ -21,7 +22,7 @@ def make_access_token(
     """Return an access token carrying the claims the integration reads."""
     return jwt.encode(
         {"email": email, LOCATION_HILO_ID_CLAIM: [location_hilo_id]},
-        "test-secret-with-at-least-32-bytes!!",
+        TEST_JWT_SECRET,
         algorithm="HS256",
     )
 

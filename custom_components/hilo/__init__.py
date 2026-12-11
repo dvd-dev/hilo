@@ -75,7 +75,7 @@ from .const import (
 )
 from .coordinator import HiloCoordinator
 from .oauth2 import AuthCodeWithPKCEImplementation
-from .util import location_hilo_id_from_token
+from .util import InvalidTokenError, location_hilo_id_from_token
 
 if TYPE_CHECKING:
     from .sensor import HiloChallengeSensor
@@ -415,12 +415,20 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
         )
 
     if config_entry.minor_version < 2 and "token" in config_entry.data:
-        hass.config_entries.async_update_entry(
-            config_entry,
-            unique_id=location_hilo_id_from_token(
+        try:
+            unique_id = location_hilo_id_from_token(
                 config_entry.data["token"]["access_token"]
-            ),
-            minor_version=2,
+            )
+        except InvalidTokenError:
+            # Raising here would block setup; staying on minor version 1 retries
+            # the migration at the next startup, with a refreshed token.
+            LOG.warning(
+                "Could not read the location from the stored token; "
+                "keeping the legacy unique ID until the next startup"
+            )
+            return True
+        hass.config_entries.async_update_entry(
+            config_entry, unique_id=unique_id, minor_version=2
         )
 
     LOG.debug(

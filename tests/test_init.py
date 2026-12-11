@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
+import jwt
 from pyhilo.exceptions import InvalidCredentialsError, RequestError
 from pyhilo.signalr import SignalREvent
 import pytest
@@ -16,9 +17,11 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
 from custom_components.hilo.const import CONF_TRACK_UNKNOWN_SOURCES, DOMAIN
+from custom_components.hilo.util import LOCATION_HILO_ID_CLAIM
 
 from . import (
     TEST_EMAIL,
+    TEST_JWT_SECRET,
     TEST_LOCATION_HILO_ID,
     make_token,
     setup_with_selected_platforms,
@@ -263,6 +266,49 @@ async def test_migrate_entry(
     await hass.async_block_till_done()
 
     assert (entry.version, entry.minor_version, entry.unique_id) == expected
+
+
+@pytest.mark.usefixtures("mock_setup_entry")
+@pytest.mark.parametrize(
+    "access_token",
+    [
+        pytest.param(
+            jwt.encode({"email": TEST_EMAIL}, TEST_JWT_SECRET, algorithm="HS256"),
+            id="missing_location_claim",
+        ),
+        pytest.param(
+            jwt.encode(
+                {LOCATION_HILO_ID_CLAIM: []}, TEST_JWT_SECRET, algorithm="HS256"
+            ),
+            id="empty_location_claim",
+        ),
+        pytest.param("not-a-jwt", id="malformed_token"),
+    ],
+)
+async def test_migrate_entry_with_unreadable_token(
+    hass: HomeAssistant, access_token: str
+) -> None:
+    """Test an unreadable token keeps the legacy unique ID without blocking setup."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            "auth_implementation": DOMAIN,
+            "token": {**make_token(), "access_token": access_token},
+        },
+        unique_id=DOMAIN,
+        version=2,
+        minor_version=1,
+    )
+    entry.add_to_hass(hass)
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert (entry.state, entry.minor_version, entry.unique_id) == (
+        ConfigEntryState.LOADED,
+        1,
+        DOMAIN,
+    )
 
 
 @pytest.mark.usefixtures("mock_setup_entry")
