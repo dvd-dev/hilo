@@ -13,7 +13,7 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v7
       - name: Run Labeler
-        uses: crazy-max/ghaction-github-labeler@v6.0.0
+        uses: crazy-max/ghaction-github-labeler@v7.0.0
         with:
           configuration-path: .github/labels.yml
           skip-delete: true

@@ -42,7 +42,7 @@ from pyhilo import API
 from pyhilo.device import HiloDevice
 from pyhilo.devices import Devices
 from pyhilo.event import Event
-from pyhilo.exceptions import HiloError
+from pyhilo.exceptions import HiloError, InvalidCredentialsError, RequestError
 from pyhilo.graphql import GraphQlHelper
 from pyhilo.signalr import SignalREvent, signalr_event_from_payload
 from pyhilo.util import from_utc_timestamp, time_diff
@@ -224,12 +224,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiloConfigEntry) -> bool
             state_yaml=hass.config.path("hilo_state.yaml"),
         )
 
-    except (TimeoutError, client_exceptions.ClientConnectorError) as err:
-        LOG.debug("Timeout")
+    # Recent HA token refresh errors subclass both these and ClientResponseError,
+    # so they must be matched before the status-based mapping below.
+    except (ConfigEntryAuthFailed, ConfigEntryNotReady):
+        raise
+    except InvalidCredentialsError as err:
+        raise ConfigEntryAuthFailed from err
+    except client_exceptions.ClientResponseError as err:
+        # Older HA versions raise this directly when the token refresh is rejected.
+        if err.status in (400, 401):
+            raise ConfigEntryAuthFailed from err
         raise ConfigEntryNotReady from err
-
-    except Exception as err:
-        raise ConfigEntryAuthFailed(err) from err
+    except (RequestError, client_exceptions.ClientError, TimeoutError) as err:
+        raise ConfigEntryNotReady from err
 
     _async_standardize_config_entry(hass, entry)
     scan_interval = current_options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
