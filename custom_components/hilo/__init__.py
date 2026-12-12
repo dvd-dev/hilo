@@ -75,6 +75,7 @@ from .const import (
 )
 from .coordinator import HiloCoordinator
 from .oauth2 import AuthCodeWithPKCEImplementation
+from .reward_history import RewardHistoryStore
 from .util import InvalidTokenError, location_hilo_id_from_token
 
 if TYPE_CHECKING:
@@ -378,6 +379,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: HiloConfigEntry) -> boo
     return True
 
 
+async def async_remove_entry(hass: HomeAssistant, entry: HiloConfigEntry) -> None:
+    """Delete the data stored for a removed config entry."""
+    await RewardHistoryStore(hass, entry.entry_id).async_remove()
+
+
 async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: HiloConfigEntry, device_entry: dr.DeviceEntry
 ) -> bool:
@@ -476,6 +482,7 @@ class Hilo:
         # This gets filled in by the sensor platform:
         self.challenge_sensor: HiloChallengeSensor | None = None
         self.energy_meter_keys: list[str] = []
+        self.reward_history_store: RewardHistoryStore | None = None
         # This will get filled in by async_init:
         self.coordinator: HiloCoordinator | None = None
         self.unknown_tracker_device: HiloDevice | None = None

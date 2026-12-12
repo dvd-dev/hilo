@@ -104,7 +104,7 @@ les cas ne sont pas traités encore.
 Redémarrez ensuite Home Assistant.
 
 ### 3️⃣ Nettoyage (optionnel)
-- Supprimez `hilo_state.yaml` et `hilo_eventhistory_state.yaml` du dossier de configuration de Home Assistant. `hilo_state.yaml` contient vos jetons de connexion Hilo.
+- Supprimez `hilo_state.yaml` et `hilo_eventhistory_state.yaml.imported` du dossier de configuration de Home Assistant. `hilo_state.yaml` contient vos jetons de connexion Hilo.
 - Si vous avez ajouté `utility_meter:` à `configuration.yaml` uniquement pour Hilo, retirez cette ligne.
 - Retirez les compteurs Hilo du tableau de bord **Énergie**.
 
