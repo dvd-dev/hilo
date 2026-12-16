@@ -94,7 +94,9 @@ async def test_duplicate_event_details_are_ignored(hass: HomeAssistant) -> None:
     hilo = MagicMock()
     hilo._hass = hass
     gateway = MagicMock(identifier="gateway123")
-    sensor = HiloRewardSensor(hilo, gateway, scan_interval=300)
+    sensor = HiloRewardSensor(
+        hilo, gateway, scan_interval=300, history_store=MagicMock(), history=[]
+    )
     sensor._events_to_poll = {378: 2025, 377: 2025}
 
     await sensor.handle_challenge_details_update(COMPLETED_EVENT)
@@ -176,6 +178,7 @@ async def test_yaml_history_is_imported(
         == (_stored_history(mock_config_entry, 8.5)["data"])
     )
     assert not legacy_yaml.exists()
+    assert legacy_yaml.with_name(f"{LEGACY_YAML}.imported").exists()
 
 
 async def test_invalid_yaml_history_starts_over(
@@ -194,6 +197,7 @@ async def test_invalid_yaml_history_starts_over(
 
     assert hass.states.get(ENTITY_ID).attributes["history"] == []
     assert hass_storage[_storage_key(mock_config_entry)]["data"] == []
+    assert legacy_yaml.with_name(f"{LEGACY_YAML}.imported").exists()
 
 
 async def test_yaml_history_is_not_imported_with_several_entries(

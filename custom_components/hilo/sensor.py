@@ -72,7 +72,7 @@ from .const import (
 )
 from .entity import HiloEntity
 from .managers import EnergyManager, UtilityManager
-from .reward_history import RewardHistoryStore
+from .reward_history import RewardHistoryStore, RewardSeason
 
 PARALLEL_UPDATES = 0
 
@@ -101,14 +101,20 @@ def validate_tariff_list(tariff_config):
     return TARIFF_LIST
 
 
-def generate_entities_from_device(device, hilo, scan_interval):
+def generate_entities_from_device(
+    device,
+    hilo,
+    scan_interval,
+    history_store: RewardHistoryStore,
+    history: list[RewardSeason],
+):
     """Generate the entities from the device description."""
     entities = []
     if device.type == "Gateway":
         hilo.challenge_sensor = HiloChallengeSensor(hilo, device, scan_interval)
         entities.append(hilo.challenge_sensor)
         entities.append(
-            HiloRewardSensor(hilo, device, scan_interval),
+            HiloRewardSensor(hilo, device, scan_interval, history_store, history),
         )
         entities.append(
             HiloNotificationSensor(hilo, device, scan_interval),
@@ -171,8 +177,8 @@ async def async_setup_entry(
 
     hilo.energy_meter_keys = []
 
-    hilo.reward_history_store = RewardHistoryStore(hass, entry.entry_id)
-    await hilo.reward_history_store.async_load()
+    history_store = RewardHistoryStore(hass, entry.entry_id)
+    history = await history_store.async_load()
 
     def create_energy_entity(hilo: Hilo, device: HiloDevice) -> None:
         device._energy_entity = EnergySensor(hilo, device)
@@ -194,7 +200,11 @@ async def async_setup_entry(
 
     for d in hilo.devices.all:
         LOG.debug("Adding device %s", d)
-        new_entities.extend(generate_entities_from_device(d, hilo, scan_interval))
+        new_entities.extend(
+            generate_entities_from_device(
+                d, hilo, scan_interval, history_store, history
+            )
+        )
         if d.has_attribute("power") and d.model not in UNMONITORED_DEVICES:
             # If we opt out the generation of meters we just create the power sensors
             if generate_energy_meters:
@@ -744,7 +754,14 @@ class HiloRewardSensor(HiloEntity, RestoreEntity, SensorEntity):
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _entity_component_unrecorded_attributes = frozenset({"history"})
 
-    def __init__(self, hilo, device, scan_interval):
+    def __init__(
+        self,
+        hilo,
+        device,
+        scan_interval,
+        history_store: RewardHistoryStore,
+        history: list[RewardSeason],
+    ):
         """Hilo Reward sensor initialization."""
         self._attr_name = "Recompenses Hilo"
 
@@ -767,10 +784,10 @@ class HiloRewardSensor(HiloEntity, RestoreEntity, SensorEntity):
             Platform.SENSOR,
         )
         LOG.debug("Setting up RewardSensor entity: %s", self._attr_name)
-        self._history_store: RewardHistoryStore = hilo.reward_history_store
+        self._history_store = history_store
         self.scan_interval = timedelta(seconds=REWARD_SCAN_INTERVAL)
         self._state = 0
-        self._history = self._history_store.history
+        self._history = history
         self._events_to_poll = dict()
         self.async_update = Throttle(self.scan_interval)(self._async_update)
 

@@ -45,18 +45,16 @@ class RewardHistoryStore:
         self._store: Store[list[RewardSeason]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.reward_history.{entry_id}"
         )
-        self.history: list[RewardSeason] = []
 
-    async def async_load(self) -> None:
+    async def async_load(self) -> list[RewardSeason]:
         """Load the stored history, importing the legacy YAML file if needed."""
         history = await self._store.async_load()
         if history is None:
-            self.history = await self._async_import_yaml()
-            return
+            return await self._async_import_yaml()
         for season in history:
             for event in season["events"]:
                 _restore_datetimes(event)
-        self.history = history
+        return history
 
     @callback
     def async_delay_save(self, history: list[RewardSeason]) -> None:
@@ -85,7 +83,8 @@ class RewardHistoryStore:
         await self._hass.async_add_executor_job(
             path.replace, path.with_name(f"{LEGACY_YAML}.imported")
         )
-        LOG.info("Imported the reward history from %s", path)
+        if history:
+            LOG.info("Imported the reward history from %s", path)
         return history
 
 

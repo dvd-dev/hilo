@@ -482,7 +482,6 @@ class Hilo:
         # This gets filled in by the sensor platform:
         self.challenge_sensor: HiloChallengeSensor | None = None
         self.energy_meter_keys: list[str] = []
-        self.reward_history_store: RewardHistoryStore | None = None
         # This will get filled in by async_init:
         self.coordinator: HiloCoordinator | None = None
         self.unknown_tracker_device: HiloDevice | None = None
