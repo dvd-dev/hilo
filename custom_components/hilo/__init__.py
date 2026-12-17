@@ -75,6 +75,7 @@ from .const import (
 )
 from .coordinator import HiloCoordinator
 from .oauth2 import AuthCodeWithPKCEImplementation
+from .reward_history import RewardHistoryStore
 from .util import InvalidTokenError, location_hilo_id_from_token
 
 if TYPE_CHECKING:
@@ -376,6 +377,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: HiloConfigEntry) -> boo
 
     LOG.debug("Hilo Integration unloaded")
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HiloConfigEntry) -> None:
+    """Delete the data stored for a removed config entry."""
+    await RewardHistoryStore(hass, entry.entry_id).async_remove()
 
 
 async def async_remove_config_entry_device(

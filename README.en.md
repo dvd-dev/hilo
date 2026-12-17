@@ -104,7 +104,7 @@ This unofficial HACS integration allows you to use [Hilo](https://www.hiloenergi
 Then restart Home Assistant.
 
 ### 3️⃣ Clean up (optional)
-- Delete `hilo_state.yaml` and `hilo_eventhistory_state.yaml` from the Home Assistant configuration folder. `hilo_state.yaml` contains your Hilo login tokens.
+- Delete `hilo_state.yaml`, `hilo_eventhistory_state.yaml` and `hilo_eventhistory_state.yaml.imported` from the Home Assistant configuration folder. `hilo_state.yaml` contains your Hilo login tokens.
 - If you added `utility_meter:` to `configuration.yaml` only for Hilo, remove that line.
 - Remove the Hilo meters from the **Energy** dashboard.
 
