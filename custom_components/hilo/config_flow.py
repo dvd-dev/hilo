@@ -141,7 +141,6 @@ class HiloFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
         self._abort_if_unique_id_configured()
         email = email_from_token(access_token)
-        LOG.debug("Creating entry for %s", email)
         return self.async_create_entry(title=email, data=data)
 
 
