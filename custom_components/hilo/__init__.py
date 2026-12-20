@@ -82,7 +82,9 @@ if TYPE_CHECKING:
     from .sensor import HiloChallengeSensor
 
 DISPATCHER_TOPIC_SIGNALR_EVENT = "pyhilo_signalr_event"
-SIGNAL_UPDATE_ENTITY = "pyhilo_device_update_{}"
+# Formatted with the config entry ID, then the device's hilo_id: two Hilo
+# accounts can have devices with the same hilo_id.
+SIGNAL_UPDATE_ENTITY = "pyhilo_device_update_{}_{}"
 COORDINATOR_AWARE_PLATFORMS = [Platform.SENSOR]
 PLATFORMS = COORDINATOR_AWARE_PLATFORMS + [
     Platform.CLIMATE,
@@ -266,7 +268,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiloConfigEntry) -> bool
         },
     }
     for old_id, new_id in energy_entity_renames.items():
-        if old_id == new_id or not entity_registry.async_get(old_id):
+        old_entry = entity_registry.async_get(old_id)
+        if (
+            old_id == new_id
+            or not old_entry
+            or old_entry.config_entry_id != entry.entry_id
+        ):
             continue
         if entity_registry.async_get(new_id):
             LOG.info(
@@ -301,7 +308,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiloConfigEntry) -> bool
         "sensor.hilo_gateway": "sensor.hilo_gateway",
     }
     for old_id, new_id in gateway_entity_renames.items():
-        if old_id == new_id or not entity_registry.async_get(old_id):
+        old_entry = entity_registry.async_get(old_id)
+        if (
+            old_id == new_id
+            or not old_entry
+            or old_entry.config_entry_id != entry.entry_id
+        ):
             continue
         if entity_registry.async_get(new_id):
             LOG.info(
@@ -633,7 +645,8 @@ class Hilo:
             # runs (scan_interval) to have updated data in the dashboard.
             for device in updated_devices:
                 async_dispatcher_send(
-                    self._hass, SIGNAL_UPDATE_ENTITY.format(device.hilo_id)
+                    self._hass,
+                    SIGNAL_UPDATE_ENTITY.format(self.entry.entry_id, device.hilo_id),
                 )
 
         elif event.target == "DeviceListInitialValuesReceived":
@@ -667,7 +680,8 @@ class Hilo:
             updated_devices = self.devices.parse_values_received(event.arguments[0])
             for device in updated_devices:
                 async_dispatcher_send(
-                    self._hass, SIGNAL_UPDATE_ENTITY.format(device.hilo_id)
+                    self._hass,
+                    SIGNAL_UPDATE_ENTITY.format(self.entry.entry_id, device.hilo_id),
                 )
 
     @callback
@@ -1353,6 +1367,11 @@ class Hilo:
         ) is None:
             LOG.debug("Unique ID %s does not need to be migrated", old_unique_id)
             return
+        # Legacy unique IDs were derived from names alone, so they can belong
+        # to another account's entry.
+        if entity_registry.async_get(entity_id).config_entry_id != self.entry.entry_id:
+            LOG.debug("Unique ID %s belongs to another account", old_unique_id)
+            return
         if new_entity_id := entity_registry.async_get_entity_id(
             platform, DOMAIN, new_unique_id
         ):
@@ -1376,4 +1395,6 @@ class Hilo:
     @callback
     def handle_subscription_result(self, hilo_id: str) -> None:
         """Handle subscription result by notifying entities."""
-        async_dispatcher_send(self._hass, SIGNAL_UPDATE_ENTITY.format(hilo_id))
+        async_dispatcher_send(
+            self._hass, SIGNAL_UPDATE_ENTITY.format(self.entry.entry_id, hilo_id)
+        )
