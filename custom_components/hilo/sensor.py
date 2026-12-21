@@ -195,14 +195,7 @@ async def async_setup_entry(
             energy_entity = HILO_ENERGY_TOTAL
             tariff_list = validate_tariff_list(tariff_config)
         net_consumption = device.net_consumption
-        # Independent of the device name and the meter key, so the registry can
-        # keep entity IDs stable when later releases change how keys are built.
-        utility_manager.add_meter(
-            energy_entity,
-            tariff_list,
-            net_consumption,
-            unique_id=f"{device.identifier.lower()}-energy-meter",
-        )
+        utility_manager.add_meter(energy_entity, tariff_list, net_consumption)
         hilo.energy_meter_keys.append(energy_entity)
 
     for d in hilo.devices.all:

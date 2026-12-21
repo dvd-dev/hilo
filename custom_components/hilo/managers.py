@@ -10,7 +10,6 @@ from homeassistant.components.utility_meter.const import (
     DATA_UTILITY,
     DOMAIN as UTILITY_DOMAIN,
 )
-from homeassistant.const import CONF_UNIQUE_ID
 from homeassistant.helpers import entity_registry as er
 
 from .const import HILO_ENERGY_TOTAL, LOG
@@ -28,12 +27,10 @@ class UtilityManager:
         self.meter_entities = {}
         self.new_entities = 0
 
-    def add_meter(
-        self, entity, tariff_list, net_consumption=False, unique_id: str | None = None
-    ):
+    def add_meter(self, entity, tariff_list, net_consumption=False):
         """Add meter."""
         self.add_meter_entity(entity, tariff_list)
-        self.add_meter_config(entity, tariff_list, net_consumption, unique_id)
+        self.add_meter_config(entity, tariff_list, net_consumption)
 
     def add_meter_entity(self, entity, tariff_list):
         """Add meter entity."""
@@ -51,9 +48,7 @@ class UtilityManager:
                 "tariff": tarif,
             }
 
-    def add_meter_config(
-        self, entity, tariff_list, net_consumption, unique_id: str | None = None
-    ):
+    def add_meter_config(self, entity, tariff_list, net_consumption):
         """Add meter configuration."""
         name = f"{entity}_{self.period}"
         LOG.debug(
@@ -76,8 +71,6 @@ class UtilityManager:
                 "always_available": True,
             }
         )
-        if unique_id is not None:
-            self.meter_configs[entity][CONF_UNIQUE_ID] = unique_id
 
     async def update(self, async_add_entities):
         """Update the entities."""
@@ -112,17 +105,10 @@ class UtilityManager:
                 name_without_period = name.replace(f"_{self.period}", "")
                 entity_id = f"sensor.{name_without_period.lower().replace(' ', '_')}_{tariff.lower()}"
 
-                registry_entry = registry.async_get(entity_id)
-                # Meters with a unique ID stay in the registry between runs, so
-                # only an entry that isn't this meter's means the ID is taken.
-                if registry_entry is None or (
-                    CONF_UNIQUE_ID in config
-                    and registry_entry.platform == UTILITY_DOMAIN
-                    and registry_entry.unique_id == f"{config[CONF_UNIQUE_ID]}_{tariff}"
-                ):
+                if registry.async_get(entity_id) is None:
                     should_include = True
                     LOG.debug(
-                        "Entity %s is free or already this meter's, will create config for %s",
+                        "Entity %s does not exist, will create config for %s",
                         entity_id,
                         source_entity,
                     )
