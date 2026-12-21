@@ -135,16 +135,19 @@ class UtilityManager:
             or not _is_hilo_meter_unique_id(entry.unique_id)
         ):
             return
+        # Unique IDs can hold the location URN, which identifies the customer
+        # account, so they stay out of the logs users paste into issues.
         try:
             registry.async_update_entity(entity_id, new_unique_id=unique_id)
         except ValueError:
             LOG.warning(
-                "Can't move %s to unique ID %s, it is already in use",
+                "Can't give %s to its new meter, the new unique ID is already in use",
                 entity_id,
-                unique_id,
             )
+            LOG.debug("Unique ID of %s already in use: %s", entity_id, unique_id)
             return
-        LOG.info(
+        LOG.info("Gave %s to the meter that replaces its old one", entity_id)
+        LOG.debug(
             "Moved %s from unique ID %s to %s", entity_id, entry.unique_id, unique_id
         )
 
