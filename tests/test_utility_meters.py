@@ -27,7 +27,7 @@ from . import (
 
 UTILITY_METER_DOMAIN = "utility_meter"
 THERMOSTAT_METER_UNIQUE_ID = "1a2b3c4d5e6f-energy-meter"
-SMART_METER_METER_UNIQUE_ID = "0x006baa0000000001-smart_meter-energy-meter"
+SMART_METER_METER_UNIQUE_ID = f"{TEST_LOCATION_HILO_ID}-energy-meter"
 METER_ENTITIES = [
     pytest.param(
         "sensor.thermostat_1_hilo_energy_high",
