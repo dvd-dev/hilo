@@ -10,10 +10,18 @@ from homeassistant.components.utility_meter.const import (
     DATA_UTILITY,
     DOMAIN as UTILITY_DOMAIN,
 )
-from homeassistant.const import CONF_UNIQUE_ID
+from homeassistant.const import CONF_UNIQUE_ID, Platform
+from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import HILO_ENERGY_TOTAL, LOG
+from .const import HILO_ENERGY_TOTAL, LOG, METER_UNIQUE_ID_SUFFIX
+
+
+def _is_hilo_meter_unique_id(unique_id: str) -> bool:
+    """Return whether a utility_meter unique ID is one Hilo generated."""
+    return unique_id.endswith(METER_UNIQUE_ID_SUFFIX) or (
+        f"{METER_UNIQUE_ID_SUFFIX}_" in unique_id
+    )
 
 
 class UtilityManager:
@@ -79,6 +87,82 @@ class UtilityManager:
         if unique_id is not None:
             self.meter_configs[entity][CONF_UNIQUE_ID] = unique_id
 
+    @callback
+    def _async_claim_registry_entries(
+        self, registry: er.EntityRegistry, meter: str, config: OrderedDict
+    ) -> None:
+        """Line up a meter's registry entries with the IDs utility_meter uses."""
+        if (unique_id := config.get(CONF_UNIQUE_ID)) is None:
+            return
+        tariffs = config[CONF_TARIFFS]
+        wanted = {
+            f"{Platform.SENSOR}.{meter}_{tariff}": f"{unique_id}_{tariff}"
+            for tariff in tariffs
+        }
+        if tariffs:
+            wanted[f"{Platform.SELECT}.{meter}"] = unique_id
+        for entity_id, wanted_unique_id in wanted.items():
+            self._async_take_over_entry(registry, entity_id, wanted_unique_id)
+        if tariffs:
+            self._async_restore_select_entity_id(registry, meter, unique_id)
+
+    @callback
+    def _async_take_over_entry(
+        self, registry: er.EntityRegistry, entity_id: str, unique_id: str
+    ) -> None:
+        """Give this meter an entry Hilo registered for a meter it replaces."""
+        entry = registry.async_get(entity_id)
+        # A replaced device or a changed identifier leaves the old meter's
+        # entries at these IDs, which would otherwise keep the meter from
+        # being created.
+        if (
+            entry is None
+            or entry.platform != UTILITY_DOMAIN
+            or entry.unique_id == unique_id
+            or not _is_hilo_meter_unique_id(entry.unique_id)
+        ):
+            return
+        try:
+            registry.async_update_entity(entity_id, new_unique_id=unique_id)
+        except ValueError:
+            LOG.warning(
+                "Can't move %s to unique ID %s, it is already in use",
+                entity_id,
+                unique_id,
+            )
+            return
+        LOG.info(
+            "Moved %s from unique ID %s to %s", entity_id, entry.unique_id, unique_id
+        )
+
+    @callback
+    def _async_restore_select_entity_id(
+        self, registry: er.EntityRegistry, meter: str, unique_id: str
+    ) -> None:
+        """Keep a meter's tariff select at the entity ID its sensors follow."""
+        select_entity_id = f"{Platform.SELECT}.{meter}"
+        current = registry.async_get_entity_id(
+            Platform.SELECT, UTILITY_DOMAIN, unique_id
+        )
+        if current is None or current == select_entity_id:
+            return
+        # utility_meter links the tariff sensors to select.<meter> by entity ID
+        # only, so under another ID they stop counting.
+        try:
+            registry.async_update_entity(current, new_entity_id=select_entity_id)
+        except ValueError:
+            LOG.error(
+                "%s must be named %s for its meter to count, but that entity ID is taken",
+                current,
+                select_entity_id,
+            )
+            return
+        LOG.warning(
+            "Renamed %s back to %s, the only entity ID its meter's sensors follow",
+            current,
+            select_entity_id,
+        )
+
     async def update(self, async_add_entities):
         """Update the entities."""
         LOG.debug("=== UtilityManager.update() called ===")
@@ -103,6 +187,7 @@ class UtilityManager:
                     source_entity,
                 )
                 continue
+            self._async_claim_registry_entries(registry, source_entity, config)
             # Check if any of the tariff entities for this source already exist
             name = config["name"]
             should_include = False

@@ -63,6 +63,7 @@ from .const import (
     HILO_SENSOR_CLASSES,
     LOG,
     MAX_SUB_INTERVAL,
+    METER_UNIQUE_ID_SUFFIX,
     MIN_SCAN_INTERVAL,
     NOTIFICATION_SCAN_INTERVAL,
     REWARD_SCAN_INTERVAL,
@@ -193,13 +194,13 @@ async def async_setup_entry(
         tariff_list = default_tariff_list
         # Independent of the device name and the meter key, so the registry can
         # keep entity IDs stable when later releases change how keys are built.
-        meter_unique_id = f"{device.identifier.lower()}-energy-meter"
+        meter_unique_id = f"{device.identifier.lower()}{METER_UNIQUE_ID_SUFFIX}"
         if device.type == "Meter":
             energy_entity = HILO_ENERGY_TOTAL
             tariff_list = validate_tariff_list(tariff_config)
             # A location has one smart meter, and its URN outlives a meter swap.
             if urn := hilo._api.urn:
-                meter_unique_id = f"{urn}-energy-meter"
+                meter_unique_id = f"{urn}{METER_UNIQUE_ID_SUFFIX}"
         net_consumption = device.net_consumption
         utility_manager.add_meter(
             energy_entity, tariff_list, net_consumption, unique_id=meter_unique_id
