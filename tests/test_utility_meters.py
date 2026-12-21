@@ -15,6 +15,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.hilo.const import (
     CONF_GENERATE_ENERGY_METERS,
     DOMAIN,
+    HILO_ENERGY_TOTAL,
     TARIFF_LIST,
 )
 
@@ -302,4 +303,45 @@ async def test_other_integration_entities_are_left_alone(
     assert (
         entity_registry.async_get_entity_id("sensor", "template", "my-own-low")
         == "sensor.thermostat_1_hilo_energy_low"
+    )
+
+
+@pytest.mark.parametrize(
+    "meter_key",
+    [
+        pytest.param("thermostat_1_hilo_energy", id="device"),
+        pytest.param(HILO_ENERGY_TOTAL, id="smart_meter"),
+    ],
+)
+async def test_tariff_sensor_entity_id_follows_rename(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    meter_key: str,
+) -> None:
+    """Test tariff sensors are found by unique ID after a rename in the UI."""
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+    entity_registry.async_update_entity(
+        f"sensor.{meter_key}_low", new_entity_id="sensor.renamed"
+    )
+
+    hilo = mock_config_entry.runtime_data
+    assert hilo.tariff_sensor_entity_id(meter_key, "low") == "sensor.renamed"
+
+
+async def test_tariff_sensor_entity_id_of_unknown_meter(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    """Test a meter without a known unique ID keeps the ID built from its key."""
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+
+    hilo = mock_config_entry.runtime_data
+    assert (
+        hilo.tariff_sensor_entity_id("unknown_hilo_energy", "low")
+        == "sensor.unknown_hilo_energy_low"
     )

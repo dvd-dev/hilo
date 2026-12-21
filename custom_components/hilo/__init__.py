@@ -15,6 +15,7 @@ from homeassistant.components.select import (
     SERVICE_SELECT_OPTION,
 )
 from homeassistant.components.sensor import SensorDeviceClass
+from homeassistant.components.utility_meter.const import DOMAIN as UTILITY_DOMAIN
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     ATTR_DEVICE_CLASS,
@@ -494,6 +495,7 @@ class Hilo:
         # This gets filled in by the sensor platform:
         self.challenge_sensor: HiloChallengeSensor | None = None
         self.energy_meter_keys: list[str] = []
+        self.energy_meter_unique_ids: dict[str, str] = {}
         # This will get filled in by async_init:
         self.coordinator: HiloCoordinator | None = None
         self.unknown_tracker_device: HiloDevice | None = None
@@ -1194,7 +1196,7 @@ class Hilo:
                         )
 
         tarif = "low"
-        base_sensor = f"sensor.{HILO_ENERGY_TOTAL}_low"
+        base_sensor = self.tariff_sensor_entity_id(HILO_ENERGY_TOTAL, "low")
         energy_used = self._hass.states.get(base_sensor)
         if energy_used and energy_used.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             try:
@@ -1323,6 +1325,20 @@ class Hilo:
                 f"Fixing utility sensor: {entity} {current_state} new_attrs: {new_attrs}"
             )
             self.set_state(entity, None, new_attrs=new_attrs, keep_state=True)
+
+    @callback
+    def tariff_sensor_entity_id(self, meter_key: str, tariff: str) -> str:
+        """Return the entity ID of one of a meter's tariff sensors."""
+        legacy_entity_id = f"sensor.{meter_key}_{tariff}"
+        if (unique_id := self.energy_meter_unique_ids.get(meter_key)) is None:
+            return legacy_entity_id
+        # The registry follows entity IDs users change in the UI.
+        return (
+            er.async_get(self._hass).async_get_entity_id(
+                "sensor", UTILITY_DOMAIN, f"{unique_id}_{tariff}"
+            )
+            or legacy_entity_id
+        )
 
     @callback
     def set_tarif(self, entity_id: str, new: str) -> None:

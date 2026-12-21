@@ -15,6 +15,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import (
     CONF_SCAN_INTERVAL,
+    CONF_UNIQUE_ID,
     CURRENCY_DOLLAR,
     PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
@@ -177,6 +178,7 @@ async def async_setup_entry(
         utility_manager = UtilityManager(hass, energy_meter_period, default_tariff_list)
 
     hilo.energy_meter_keys = []
+    hilo.energy_meter_unique_ids = {}
 
     history_store = RewardHistoryStore(hass, entry.entry_id)
     history = await history_store.async_load()
@@ -206,6 +208,10 @@ async def async_setup_entry(
             energy_entity, tariff_list, net_consumption, unique_id=meter_unique_id
         )
         hilo.energy_meter_keys.append(energy_entity)
+        # add_meter settles which unique ID a key shared by devices keeps.
+        hilo.energy_meter_unique_ids[energy_entity] = utility_manager.meter_configs[
+            energy_entity
+        ][CONF_UNIQUE_ID]
 
     for d in hilo.devices.all:
         LOG.debug("Adding device %s", d)
@@ -1411,7 +1417,7 @@ class HiloCostTotalSensor(HiloEntity, SensorEntity):
             rate = self.tariff_config.get(tarif, 0)
             if rate <= 0:
                 continue
-            energy_entity = f"sensor.{HILO_ENERGY_TOTAL}_{tarif}"
+            energy_entity = self._hilo.tariff_sensor_entity_id(HILO_ENERGY_TOTAL, tarif)
             energy_state = self._hilo._hass.states.get(energy_entity)
             if energy_state is None or energy_state.state in ("unknown", "unavailable"):
                 continue
@@ -1451,7 +1457,9 @@ class HiloCostTotalSensor(HiloEntity, SensorEntity):
         for tarif in ["low", "medium", "high"]:
             rate = self.tariff_config.get(tarif, 0)
             if rate > 0:
-                energy_entity = f"sensor.{HILO_ENERGY_TOTAL}_{tarif}"
+                energy_entity = self._hilo.tariff_sensor_entity_id(
+                    HILO_ENERGY_TOTAL, tarif
+                )
                 energy_state = self._hilo._hass.states.get(energy_entity)
                 kwh = 0.0
                 if energy_state is not None and energy_state.state not in (

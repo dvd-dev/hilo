@@ -48,6 +48,7 @@ def create_mock_hilo(hass: HomeAssistant, hq_plan_name: str = "flex d") -> Hilo:
     hilo.track_unknown_sources = False
     hilo.challenge_sensor = None
     hilo.energy_meter_keys = []
+    hilo.energy_meter_unique_ids = {}
     hilo.cost_sensors = {
         "low": DummyCostSensor(CONF_TARIFF["flex d"]["low"]),
         "medium": DummyCostSensor(CONF_TARIFF["flex d"]["medium"]),
