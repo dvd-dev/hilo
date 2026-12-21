@@ -64,6 +64,19 @@ class UtilityManager:
     ):
         """Add meter configuration."""
         name = f"{entity}_{self.period}"
+        previous_unique_id = self.meter_configs.get(entity, {}).get(CONF_UNIQUE_ID)
+        if (
+            previous_unique_id is not None
+            and unique_id is not None
+            and previous_unique_id != unique_id
+        ):
+            LOG.warning(
+                "Several devices make an energy meter named %s and only one of "
+                "them gets it; give them different names in the Hilo app",
+                name,
+            )
+            # Devices load in no set order, so pick the same one every run.
+            unique_id = min(previous_unique_id, unique_id)
         LOG.debug(
             "Creating UtilityMeter config: %s %s (Net Consumption: %s)",
             name,
