@@ -135,17 +135,17 @@ class UtilityManager:
             or not _is_hilo_meter_unique_id(entry.unique_id)
         ):
             return
+        # A replacement paired under another name, or devices that swapped
+        # names, left this meter's own entry elsewhere. The one at the ID the
+        # meter uses now has the history to keep.
+        if stale_entity_id := registry.async_get_entity_id(
+            entry.domain, UTILITY_DOMAIN, unique_id
+        ):
+            registry.async_remove(stale_entity_id)
+            LOG.info("Removed %s, its meter now uses %s", stale_entity_id, entity_id)
+        registry.async_update_entity(entity_id, new_unique_id=unique_id)
         # Unique IDs can hold the location URN, which identifies the customer
         # account, so they stay out of the logs users paste into issues.
-        try:
-            registry.async_update_entity(entity_id, new_unique_id=unique_id)
-        except ValueError:
-            LOG.warning(
-                "Can't give %s to its new meter, the new unique ID is already in use",
-                entity_id,
-            )
-            LOG.debug("Unique ID of %s already in use: %s", entity_id, unique_id)
-            return
         LOG.info("Gave %s to the meter that replaces its old one", entity_id)
         LOG.debug(
             "Moved %s from unique ID %s to %s", entity_id, entry.unique_id, unique_id
