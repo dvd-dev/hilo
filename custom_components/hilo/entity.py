@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 
-from homeassistant.const import ATTR_CONNECTIONS
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -39,16 +38,14 @@ class HiloEntity(CoordinatorEntity):
         # If a device doesn't have a gateway_external_id, it's most likely the gateway itself.
         with contextlib.suppress(AttributeError):
             device_info_args["via_device"] = (DOMAIN, device.gateway_external_id)
-        self._attr_device_info = DeviceInfo(**device_info_args)
         try:
             mac_address = dr.format_mac(device.sdi)
-            self._attr_device_info[ATTR_CONNECTIONS] = {
-                (dr.CONNECTION_NETWORK_MAC, mac_address)
-            }
+            device_info_args["connections"] = {(dr.CONNECTION_NETWORK_MAC, mac_address)}
         except AttributeError:
             pass
         with contextlib.suppress(AttributeError):
-            self._attr_device_info["sw_version"] = device.sw_version
+            device_info_args["sw_version"] = device.sw_version
+        self._attr_device_info = DeviceInfo(**device_info_args)
         # _attr_name would take precedence over a translation_key name.
         if not self.has_entity_name:
             self._attr_name = name or device.name
