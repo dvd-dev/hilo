@@ -159,6 +159,7 @@ async def test_registered_meters_are_set_up_again(
 THERMOSTAT_ENERGY_ENTITY_ID = "sensor.thermostat_1_hilo_energy"
 THERMOSTAT_SELECT_ENTITY_ID = "select.thermostat_1_hilo_energy"
 REPLACED_METER_UNIQUE_ID = "0a0b0c0d0e0f-energy-meter"
+SMART_PLUG_METER_UNIQUE_ID = "2a3b4c5d6e7f-energy-meter"
 
 
 def _rename_select(entity_registry: er.EntityRegistry) -> None:
@@ -171,21 +172,45 @@ def _rename_select(entity_registry: er.EntityRegistry) -> None:
     )
 
 
-def _register_replaced_device_meter(entity_registry: er.EntityRegistry) -> None:
-    """Register a meter for a device that had the thermostat's name before."""
+def _register_meter(
+    entity_registry: er.EntityRegistry, unique_id: str, meter_key: str
+) -> None:
+    """Register the select and tariff sensors of a meter from an earlier run."""
     entity_registry.async_get_or_create(
-        "select",
-        UTILITY_METER_DOMAIN,
-        REPLACED_METER_UNIQUE_ID,
-        suggested_object_id="thermostat_1_hilo_energy",
+        "select", UTILITY_METER_DOMAIN, unique_id, suggested_object_id=meter_key
     )
     for tariff in TARIFF_LIST:
         entity_registry.async_get_or_create(
             "sensor",
             UTILITY_METER_DOMAIN,
-            f"{REPLACED_METER_UNIQUE_ID}_{tariff}",
-            suggested_object_id=f"thermostat_1_hilo_energy_{tariff}",
+            f"{unique_id}_{tariff}",
+            suggested_object_id=f"{meter_key}_{tariff}",
         )
+
+
+def _register_replaced_device_meter(entity_registry: er.EntityRegistry) -> None:
+    """Register a meter for a device that had the thermostat's name before."""
+    _register_meter(
+        entity_registry, REPLACED_METER_UNIQUE_ID, "thermostat_1_hilo_energy"
+    )
+
+
+def _pair_replacement_under_other_name(entity_registry: er.EntityRegistry) -> None:
+    """Register the thermostat under the name it had before the swap was done."""
+    _register_replaced_device_meter(entity_registry)
+    _register_meter(
+        entity_registry, THERMOSTAT_METER_UNIQUE_ID, "new_thermostat_hilo_energy"
+    )
+
+
+def _swap_device_names(entity_registry: er.EntityRegistry) -> None:
+    """Register the thermostat and the smart plug under each other's name."""
+    _register_meter(
+        entity_registry, SMART_PLUG_METER_UNIQUE_ID, "thermostat_1_hilo_energy"
+    )
+    _register_meter(
+        entity_registry, THERMOSTAT_METER_UNIQUE_ID, "smart_plug_hilo_energy"
+    )
 
 
 def _nothing(entity_registry: er.EntityRegistry) -> None:
@@ -198,6 +223,10 @@ def _nothing(entity_registry: er.EntityRegistry) -> None:
         pytest.param(_nothing, id="fresh_install"),
         pytest.param(_rename_select, id="select_renamed_earlier"),
         pytest.param(_register_replaced_device_meter, id="device_replaced"),
+        pytest.param(
+            _pair_replacement_under_other_name, id="replacement_paired_under_other_name"
+        ),
+        pytest.param(_swap_device_names, id="device_names_swapped"),
     ],
 )
 async def test_meter_counts_energy(
@@ -277,6 +306,62 @@ async def test_replaced_device_meter_keeps_entity_ids(
         entity_registry.async_get_entity_id(
             entity_id.split(".")[0], UTILITY_METER_DOMAIN, unique_id
         )
+        == entity_id
+    )
+
+
+async def test_replacement_leaves_no_meter_under_its_other_name(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+) -> None:
+    """Test the entries a replacement had under its earlier name are removed."""
+    _pair_replacement_under_other_name(entity_registry)
+
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+
+    assert not [
+        entity_id
+        for entity_id in entity_registry.entities
+        if "new_thermostat_hilo_energy" in entity_id
+    ]
+
+
+@pytest.mark.parametrize(
+    ("entity_id", "unique_id"),
+    [
+        pytest.param(
+            "sensor.thermostat_1_hilo_energy_low",
+            f"{THERMOSTAT_METER_UNIQUE_ID}_low",
+            id="thermostat",
+        ),
+        pytest.param(
+            "sensor.smart_plug_hilo_energy_low",
+            f"{SMART_PLUG_METER_UNIQUE_ID}_low",
+            id="smart_plug",
+        ),
+    ],
+)
+async def test_swapped_devices_meters_follow_their_names(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    entity_id: str,
+    unique_id: str,
+) -> None:
+    """Test both meters exist under their devices' new names after a swap."""
+    _swap_device_names(entity_registry)
+
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+
+    assert (
+        entity_registry.async_get_entity_id("sensor", UTILITY_METER_DOMAIN, unique_id)
         == entity_id
     )
 
