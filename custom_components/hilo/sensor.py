@@ -174,7 +174,9 @@ async def async_setup_entry(
         default_tariff_list = validate_tariff_list(tariff_config)
     if generate_energy_meters:
         energy_manager = await EnergyManager().init(hass, energy_meter_period)
-        utility_manager = UtilityManager(hass, energy_meter_period, default_tariff_list)
+        utility_manager = UtilityManager(
+            hass, energy_meter_period, default_tariff_list, hilo._api.urn
+        )
 
     hilo.energy_meter_keys = []
 

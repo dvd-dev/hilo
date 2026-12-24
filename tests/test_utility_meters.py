@@ -19,6 +19,7 @@ from custom_components.hilo.const import (
 )
 
 from . import (
+    OTHER_LOCATION_HILO_ID,
     TEST_EMAIL,
     TEST_LOCATION_HILO_ID,
     make_token,
@@ -157,7 +158,7 @@ async def test_registered_meters_are_set_up_again(
 
 THERMOSTAT_ENERGY_ENTITY_ID = "sensor.thermostat_1_hilo_energy"
 THERMOSTAT_SELECT_ENTITY_ID = "select.thermostat_1_hilo_energy"
-REPLACED_METER_UNIQUE_ID = "0a0b0c0d0e0f-energy-meter"
+REPLACED_METER_UNIQUE_ID = f"{TEST_LOCATION_HILO_ID}-0a0b0c0d0e0f-energy-meter"
 SMART_PLUG_METER_UNIQUE_ID = f"{TEST_LOCATION_HILO_ID}-2a3b4c5d6e7f-energy-meter"
 
 
@@ -387,4 +388,51 @@ async def test_other_integration_entities_are_left_alone(
     assert (
         entity_registry.async_get_entity_id("sensor", "template", "my-own-low")
         == "sensor.thermostat_1_hilo_energy_low"
+    )
+
+
+@pytest.mark.parametrize(
+    ("unique_id", "meter_key"),
+    [
+        pytest.param(
+            f"{OTHER_LOCATION_HILO_ID}-0a0b0c0d0e0f-energy-meter",
+            "thermostat_1_hilo_energy",
+            id="device",
+        ),
+        pytest.param(
+            f"{OTHER_LOCATION_HILO_ID}-energy-meter",
+            "hilo_energy_total",
+            id="smart_meter",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("domain", "suffix"),
+    [
+        pytest.param("select", "", id="select"),
+        pytest.param("sensor", "_low", id="tariff_sensor"),
+    ],
+)
+async def test_other_location_meters_are_left_alone(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    unique_id: str,
+    meter_key: str,
+    domain: str,
+    suffix: str,
+) -> None:
+    """Test a meter doesn't take over the entries of another home's meter."""
+    _register_meter(entity_registry, unique_id, meter_key)
+
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+
+    assert (
+        entity_registry.async_get_entity_id(
+            domain, UTILITY_METER_DOMAIN, f"{unique_id}{suffix}"
+        )
+        == f"{domain}.{meter_key}{suffix}"
     )
