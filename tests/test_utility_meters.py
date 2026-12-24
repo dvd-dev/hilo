@@ -26,7 +26,7 @@ from . import (
 )
 
 UTILITY_METER_DOMAIN = "utility_meter"
-THERMOSTAT_METER_UNIQUE_ID = "1a2b3c4d5e6f-energy-meter"
+THERMOSTAT_METER_UNIQUE_ID = f"{TEST_LOCATION_HILO_ID}-1a2b3c4d5e6f-energy-meter"
 SMART_METER_METER_UNIQUE_ID = f"{TEST_LOCATION_HILO_ID}-energy-meter"
 METER_ENTITIES = [
     pytest.param(
@@ -158,7 +158,7 @@ async def test_registered_meters_are_set_up_again(
 THERMOSTAT_ENERGY_ENTITY_ID = "sensor.thermostat_1_hilo_energy"
 THERMOSTAT_SELECT_ENTITY_ID = "select.thermostat_1_hilo_energy"
 REPLACED_METER_UNIQUE_ID = "0a0b0c0d0e0f-energy-meter"
-SMART_PLUG_METER_UNIQUE_ID = "2a3b4c5d6e7f-energy-meter"
+SMART_PLUG_METER_UNIQUE_ID = f"{TEST_LOCATION_HILO_ID}-2a3b4c5d6e7f-energy-meter"
 
 
 def _rename_select(entity_registry: er.EntityRegistry) -> None:
