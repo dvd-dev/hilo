@@ -160,6 +160,7 @@ def mock_api(device_fixture: str) -> Generator[MagicMock]:
         all_devices = json.loads(load_fixture(device_fixture))
 
         api_mock.log_traces = True
+        api_mock.urn = TEST_LOCATION_HILO_ID
         api_mock.wait_for_device_cache = AsyncMock(return_value=None)
         api_mock.get_device_cache.return_value = all_devices
         api_mock.get_location_ids = AsyncMock(return_value=(123, "urn:test:hilo:id"))

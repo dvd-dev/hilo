@@ -7,6 +7,8 @@ from homeassistant.components.utility_meter.const import DAILY
 LOG = logging.getLogger(__package__)
 DOMAIN = "hilo"
 HILO_ENERGY_TOTAL = "hilo_energy_total"
+# Ends the unique ID of every utility meter Hilo generates.
+METER_UNIQUE_ID_SUFFIX = "-energy-meter"
 
 # Configurations
 CONF_APPRECIATION_PHASE = "appreciation_phase"
