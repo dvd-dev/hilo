@@ -15,6 +15,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import (
     CONF_SCAN_INTERVAL,
+    CONF_UNIQUE_ID,
     CURRENCY_DOLLAR,
     PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
@@ -63,6 +64,7 @@ from .const import (
     HILO_SENSOR_CLASSES,
     LOG,
     MAX_SUB_INTERVAL,
+    METER_UNIQUE_ID_SUFFIX,
     MIN_SCAN_INTERVAL,
     NOTIFICATION_SCAN_INTERVAL,
     REWARD_SCAN_INTERVAL,
@@ -173,9 +175,12 @@ async def async_setup_entry(
         default_tariff_list = validate_tariff_list(tariff_config)
     if generate_energy_meters:
         energy_manager = await EnergyManager().init(hass, energy_meter_period)
-        utility_manager = UtilityManager(hass, energy_meter_period, default_tariff_list)
+        utility_manager = UtilityManager(
+            hass, energy_meter_period, default_tariff_list, hilo._api.urn
+        )
 
     hilo.energy_meter_keys = []
+    hilo.energy_meter_unique_ids = {}
 
     history_store = RewardHistoryStore(hass, entry.entry_id)
     history = await history_store.async_load()
@@ -191,12 +196,29 @@ async def async_setup_entry(
             )
             return
         tariff_list = default_tariff_list
+        # Independent of the device name and the meter key, so the registry can
+        # keep entity IDs stable when later releases change how keys are built.
+        meter_unique_id = f"{device.identifier.lower()}{METER_UNIQUE_ID_SUFFIX}"
+        urn = hilo._api.urn
+        if urn:
+            # The registry doesn't link these meters to a config entry, so the
+            # ID has to say which location they belong to.
+            meter_unique_id = f"{urn}-{meter_unique_id}"
         if device.type == "Meter":
             energy_entity = HILO_ENERGY_TOTAL
             tariff_list = validate_tariff_list(tariff_config)
+            # A location has one smart meter, and its URN outlives a meter swap.
+            if urn:
+                meter_unique_id = f"{urn}{METER_UNIQUE_ID_SUFFIX}"
         net_consumption = device.net_consumption
-        utility_manager.add_meter(energy_entity, tariff_list, net_consumption)
+        utility_manager.add_meter(
+            energy_entity, tariff_list, net_consumption, unique_id=meter_unique_id
+        )
         hilo.energy_meter_keys.append(energy_entity)
+        # add_meter settles which unique ID a key shared by devices keeps.
+        hilo.energy_meter_unique_ids[energy_entity] = utility_manager.meter_configs[
+            energy_entity
+        ][CONF_UNIQUE_ID]
 
     for d in hilo.devices.all:
         LOG.debug("Adding device %s", d)
@@ -1402,7 +1424,7 @@ class HiloCostTotalSensor(HiloEntity, SensorEntity):
             rate = self.tariff_config.get(tarif, 0)
             if rate <= 0:
                 continue
-            energy_entity = f"sensor.{HILO_ENERGY_TOTAL}_{tarif}"
+            energy_entity = self._hilo.tariff_sensor_entity_id(HILO_ENERGY_TOTAL, tarif)
             energy_state = self._hilo._hass.states.get(energy_entity)
             if energy_state is None or energy_state.state in ("unknown", "unavailable"):
                 continue
@@ -1442,7 +1464,9 @@ class HiloCostTotalSensor(HiloEntity, SensorEntity):
         for tarif in ["low", "medium", "high"]:
             rate = self.tariff_config.get(tarif, 0)
             if rate > 0:
-                energy_entity = f"sensor.{HILO_ENERGY_TOTAL}_{tarif}"
+                energy_entity = self._hilo.tariff_sensor_entity_id(
+                    HILO_ENERGY_TOTAL, tarif
+                )
                 energy_state = self._hilo._hass.states.get(energy_entity)
                 kwh = 0.0
                 if energy_state is not None and energy_state.state not in (

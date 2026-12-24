@@ -42,12 +42,14 @@ def create_mock_hilo(hass: HomeAssistant, hq_plan_name: str = "flex d") -> Hilo:
     """Create a lightweight Hilo instance for unit testing."""
     hilo = Hilo.__new__(Hilo)
     hilo._hass = hass
+    hilo._api = MagicMock(urn=TEST_LOCATION_HILO_ID)
     hilo.hq_plan_name = hq_plan_name
     hilo.generate_energy_meters = True
     hilo.untarificated_devices = False
     hilo.track_unknown_sources = False
     hilo.challenge_sensor = None
     hilo.energy_meter_keys = []
+    hilo.energy_meter_unique_ids = {}
     hilo.cost_sensors = {
         "low": DummyCostSensor(CONF_TARIFF["flex d"]["low"]),
         "medium": DummyCostSensor(CONF_TARIFF["flex d"]["medium"]),
