@@ -17,18 +17,20 @@ from homeassistant.helpers import entity_registry as er
 from .const import HILO_ENERGY_TOTAL, LOG, METER_UNIQUE_ID_SUFFIX
 
 
-def _is_hilo_meter_unique_id(unique_id: str) -> bool:
-    """Return whether a utility_meter unique ID is one Hilo generated."""
-    return unique_id.endswith(METER_UNIQUE_ID_SUFFIX) or (
-        f"{METER_UNIQUE_ID_SUFFIX}_" in unique_id
+def _is_location_meter_unique_id(unique_id: str, location_urn: str) -> bool:
+    """Return whether Hilo generated a utility_meter unique ID for a location."""
+    return unique_id.startswith(f"{location_urn}-") and (
+        unique_id.endswith(METER_UNIQUE_ID_SUFFIX)
+        or f"{METER_UNIQUE_ID_SUFFIX}_" in unique_id
     )
 
 
 class UtilityManager:
     """Class that maps to the utility_meters."""
 
-    def __init__(self, hass, period, tariffs):
+    def __init__(self, hass, period, tariffs, location_urn: str | None = None):
         """Initialize the utility manager."""
+        self.location_urn = location_urn
         self.tariffs = tariffs
         self.hass = hass
         self.period = period
@@ -127,12 +129,13 @@ class UtilityManager:
         entry = registry.async_get(entity_id)
         # A replaced device or a changed identifier leaves the old meter's
         # entries at these IDs, which would otherwise keep the meter from
-        # being created.
+        # being created. Another location's entries hold that home's history.
         if (
             entry is None
+            or self.location_urn is None
             or entry.platform != UTILITY_DOMAIN
             or entry.unique_id == unique_id
-            or not _is_hilo_meter_unique_id(entry.unique_id)
+            or not _is_location_meter_unique_id(entry.unique_id, self.location_urn)
         ):
             return
         # A replacement paired under another name, or devices that swapped
