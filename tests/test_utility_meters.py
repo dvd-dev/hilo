@@ -478,3 +478,90 @@ async def test_tariff_sensor_entity_id_of_unknown_meter(
         hilo.tariff_sensor_entity_id("unknown_hilo_energy", "low")
         == "sensor.unknown_hilo_energy_low"
     )
+
+
+THERMOSTAT_ENERGY_UNIQUE_ID = "1a2b3c4d5e6f-energy"
+
+
+def _rename_device(
+    entity_registry: er.EntityRegistry, config_entry: MockConfigEntry
+) -> None:
+    """Register the thermostat's energy sensor and meter under an earlier name."""
+    entity_registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        THERMOSTAT_ENERGY_UNIQUE_ID,
+        suggested_object_id="earlier_name_hilo_energy",
+        config_entry=config_entry,
+    )
+    _register_meter(
+        entity_registry, THERMOSTAT_METER_UNIQUE_ID, "earlier_name_hilo_energy"
+    )
+
+
+def _replace_device(
+    entity_registry: er.EntityRegistry, config_entry: MockConfigEntry
+) -> None:
+    """Register the device that had the thermostat's name before."""
+    entity_registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "0a0b0c0d0e0f-energy",
+        suggested_object_id="thermostat_1_hilo_energy",
+        config_entry=config_entry,
+    )
+    _register_replaced_device_meter(entity_registry)
+
+
+def _rename_replacement(
+    entity_registry: er.EntityRegistry, config_entry: MockConfigEntry
+) -> None:
+    """Register a thermostat that got the name of the one it replaces later on."""
+    _replace_device(entity_registry, config_entry)
+    _rename_device(entity_registry, config_entry)
+
+
+@pytest.mark.parametrize(
+    ("prepare_registry", "energy_entity_id"),
+    [
+        pytest.param(
+            _rename_device, "sensor.earlier_name_hilo_energy", id="device_renamed"
+        ),
+        pytest.param(
+            _replace_device,
+            "sensor.thermostat_1_hilo_energy_2",
+            id="replacement_with_same_name",
+        ),
+        pytest.param(
+            _rename_replacement,
+            "sensor.earlier_name_hilo_energy",
+            id="replacement_renamed",
+        ),
+    ],
+)
+async def test_meter_follows_its_device_energy_sensor(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    prepare_registry: Callable[[er.EntityRegistry, MockConfigEntry], None],
+    energy_entity_id: str,
+) -> None:
+    """Test a meter counts its device's energy sensor under any entity ID."""
+    mock_config_entry.add_to_hass(hass)
+    prepare_registry(entity_registry, mock_config_entry)
+
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+
+    active_tariff = hass.states.get(THERMOSTAT_SELECT_ENTITY_ID).state
+
+    for kwh in ("1.0", "3.0"):
+        hass.states.async_set(energy_entity_id, kwh, {"unit_of_measurement": "kWh"})
+        await hass.async_block_till_done()
+
+    tariff_sensor = entity_registry.async_get_entity_id(
+        "sensor", UTILITY_METER_DOMAIN, f"{THERMOSTAT_METER_UNIQUE_ID}_{active_tariff}"
+    )
+    assert float(hass.states.get(tariff_sensor).state) > 0

@@ -86,3 +86,27 @@ async def test_shared_meter_key_gets_the_same_unique_id(
         manager.meter_configs["kitchen_hilo_energy"][CONF_UNIQUE_ID]
         == "aaa-energy-meter"
     )
+
+
+@pytest.mark.parametrize(
+    "devices",
+    [
+        pytest.param(["aaa", "bbb"], id="first_is_kept"),
+        pytest.param(["bbb", "aaa"], id="second_is_kept"),
+    ],
+)
+async def test_shared_meter_key_counts_the_device_it_belongs_to(
+    hass: HomeAssistant, devices: list[str]
+) -> None:
+    """A meter shared by devices counts the one whose unique ID it has."""
+    manager = UtilityManager(hass, "daily", TARIFFS)
+
+    for device in devices:
+        manager.add_meter(
+            "kitchen_hilo_energy",
+            TARIFFS,
+            unique_id=f"{device}-energy-meter",
+            source_unique_id=f"{device}-energy",
+        )
+
+    assert manager.source_unique_ids["kitchen_hilo_energy"] == "aaa-energy"

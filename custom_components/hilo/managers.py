@@ -14,7 +14,7 @@ from homeassistant.const import CONF_UNIQUE_ID, Platform
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import HILO_ENERGY_TOTAL, LOG, METER_UNIQUE_ID_SUFFIX
+from .const import DOMAIN, HILO_ENERGY_TOTAL, LOG, METER_UNIQUE_ID_SUFFIX
 
 
 def _is_location_meter_unique_id(unique_id: str, location_urn: str) -> bool:
@@ -35,15 +35,27 @@ class UtilityManager:
         self.hass = hass
         self.period = period
         self.meter_configs = OrderedDict()
+        self.source_unique_ids: dict[str, str] = {}
         self.meter_entities = {}
         self.new_entities = 0
 
     def add_meter(
-        self, entity, tariff_list, net_consumption=False, unique_id: str | None = None
+        self,
+        entity,
+        tariff_list,
+        net_consumption=False,
+        unique_id: str | None = None,
+        source_unique_id: str | None = None,
     ):
         """Add meter."""
         self.add_meter_entity(entity, tariff_list)
         self.add_meter_config(entity, tariff_list, net_consumption, unique_id)
+        # When devices share a key, count the one whose unique ID the meter has.
+        if (
+            source_unique_id is not None
+            and self.meter_configs[entity].get(CONF_UNIQUE_ID) == unique_id
+        ):
+            self.source_unique_ids[entity] = source_unique_id
 
     def add_meter_entity(self, entity, tariff_list):
         """Add meter entity."""
@@ -182,6 +194,20 @@ class UtilityManager:
             select_entity_id,
         )
 
+    @callback
+    def _async_find_source(
+        self, registry: er.EntityRegistry, meter: str, config: OrderedDict
+    ) -> None:
+        """Point a meter at its energy sensor, whatever its entity ID is."""
+        # The sensor of a renamed device keeps its entity ID, and the one of a
+        # replacement gets a suffix while the old device is still registered.
+        if (source_unique_id := self.source_unique_ids.get(meter)) and (
+            source := registry.async_get_entity_id(
+                Platform.SENSOR, DOMAIN, source_unique_id
+            )
+        ):
+            config["source"] = source
+
     async def update(self, async_add_entities):
         """Update the entities."""
         LOG.debug("=== UtilityManager.update() called ===")
@@ -207,6 +233,7 @@ class UtilityManager:
                 )
                 continue
             self._async_claim_registry_entries(registry, source_entity, config)
+            self._async_find_source(registry, source_entity, config)
             # Check if any of the tariff entities for this source already exist
             name = config["name"]
             should_include = False

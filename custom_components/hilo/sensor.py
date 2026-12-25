@@ -212,7 +212,11 @@ async def async_setup_entry(
                 meter_unique_id = f"{urn}{METER_UNIQUE_ID_SUFFIX}"
         net_consumption = device.net_consumption
         utility_manager.add_meter(
-            energy_entity, tariff_list, net_consumption, unique_id=meter_unique_id
+            energy_entity,
+            tariff_list,
+            net_consumption,
+            unique_id=meter_unique_id,
+            source_unique_id=device._energy_entity.unique_id,
         )
         hilo.energy_meter_keys.append(energy_entity)
         # add_meter settles which unique ID a key shared by devices keeps.
