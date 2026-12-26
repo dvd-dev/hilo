@@ -33,7 +33,8 @@
           "log_traces": "Enregistrer requêtes et messages websocket",
           "challenge_lock": "Verrouiller les entités climate lors de défis",
           "track_unknown_sources": "Suivre les sources de consommation inconnues",
-          "appreciation_phase": "Période d'ancrage (heures)",
+          "appreciation_phase": "Période d'ancrage des défis AM (heures)",
+          "appreciation_phase_pm": "Période d'ancrage des défis PM (heures)",
           "pre_cold_phase": "Période de refroidissement (heures)"
         },
         "data_description": {
@@ -42,7 +43,8 @@
           "log_traces": "Requiert le niveau de journalisation debug sur l'intégration et pyhilo",
           "challenge_lock": "Empêche tout changement lorsqu'un défi est en cours",
           "track_unknown_sources": "Ceci est une approximation calculée à partir de la lecture du compteur intelligent",
-          "appreciation_phase": "Ajouter une période d'ancrage de X heures avant la phase de préchauffage. Hilo utilise 3 heures pour les événements AM, 2 heures pour les événements PM, choisissez une valeur qui vous convient et ajustez vos automatisations en conséquence.",
+          "appreciation_phase": "Ajouter une période d'ancrage de X heures avant la phase de préchauffage des défis AM. Hilo utilise 3 heures.",
+          "appreciation_phase_pm": "Ajouter une période d'ancrage de X heures avant la phase de préchauffage des défis PM. Hilo utilise 2 heures.",
           "pre_cold_phase": "Ajouter une période de refroidissement de X heures avant la phase d'ancrage"
         }
       }

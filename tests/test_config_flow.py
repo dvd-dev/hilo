@@ -14,7 +14,11 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hilo.config_flow import HiloFlowHandler
-from custom_components.hilo.const import DOMAIN
+from custom_components.hilo.const import (
+    CONF_APPRECIATION_PHASE,
+    CONF_APPRECIATION_PHASE_PM,
+    DOMAIN,
+)
 from custom_components.hilo.oauth2 import AuthCodeWithPKCEImplementation
 
 from . import OTHER_LOCATION_HILO_ID, TEST_EMAIL, TEST_LOCATION_HILO_ID, make_token
@@ -153,3 +157,30 @@ async def test_reauth_wrong_account(
     assert result["reason"] == "wrong_account"
     assert mock_config_entry.unique_id == TEST_LOCATION_HILO_ID
     assert dict(mock_config_entry.data) == original_data
+
+
+@pytest.mark.parametrize(
+    ("options", "suggested"),
+    [
+        pytest.param({CONF_APPRECIATION_PHASE: 3}, 3, id="never_set"),
+        pytest.param(
+            {CONF_APPRECIATION_PHASE: 3, CONF_APPRECIATION_PHASE_PM: 0}, 0, id="set"
+        ),
+    ],
+)
+async def test_options_show_the_pm_appreciation_in_use(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    options: dict[str, int],
+    suggested: int,
+) -> None:
+    """Test saving the form unchanged keeps the duration PM challenges have."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(mock_config_entry, options=options)
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+
+    field = next(
+        key for key in result["data_schema"].schema if key == CONF_APPRECIATION_PHASE_PM
+    )
+    assert field.description == {"suggested_value": suggested}

@@ -33,7 +33,8 @@
           "log_traces": "Log request data and websocket messages",
           "challenge_lock": "Lock climate entities during challenges",
           "track_unknown_sources": "Track unknown power sources",
-          "appreciation_phase": "Appreciation phase (hours)",
+          "appreciation_phase": "Appreciation phase for AM challenges (hours)",
+          "appreciation_phase_pm": "Appreciation phase for PM challenges (hours)",
           "pre_cold_phase": "Cooldown phase (hours)"
         },
         "data_description": {
@@ -41,7 +42,8 @@
           "log_traces": "Requires debug log level on both the integration and pyhilo",
           "challenge_lock": "Prevents any changes when a challenge is in progress",
           "track_unknown_sources": "This is a round approximation calculated when we get a reading from the Smart Energy Meter",
-          "appreciation_phase": "Add an appreciation phase of X hours before the preheat phase. Hilo uses 3 hours for AM events, 2 for PM events, chose a value you would like to automatically add and adjust your automations accordingly.",
+          "appreciation_phase": "Add an appreciation phase of X hours before the preheat phase of AM challenges. Hilo uses 3 hours.",
+          "appreciation_phase_pm": "Add an appreciation phase of X hours before the preheat phase of PM challenges. Hilo uses 2 hours.",
           "pre_cold_phase": "Add a cooldown phase of X hours to reduce temperatures before the appreciation phase"
         }
       }

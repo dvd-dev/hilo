@@ -10,6 +10,7 @@ HILO_ENERGY_TOTAL = "hilo_energy_total"
 
 # Configurations
 CONF_APPRECIATION_PHASE = "appreciation_phase"
+CONF_APPRECIATION_PHASE_PM = "appreciation_phase_pm"
 DEFAULT_APPRECIATION_PHASE = 0
 
 CONF_CHALLENGE_LOCK = "challenge_lock"

@@ -1009,6 +1009,20 @@ class HiloChallengeSensor(HiloEntity, SensorEntity):
             self._async_update
         )
 
+    def _add_optional_phases(self, event: Event) -> None:
+        """Add the configured appreciation and cooldown phases to an event."""
+        appreciation = (
+            self._hilo.appreciation_pm
+            if event.period == "pm"
+            else self._hilo.appreciation
+        )
+        # The cooldown phase ends where appreciation starts, so it needs one
+        # even when that phase lasts 0 hours.
+        if appreciation > 0 or self._hilo.pre_cold > 0:
+            event.appreciation(appreciation)
+        if self._hilo.pre_cold > 0:
+            event.pre_cold(self._hilo.pre_cold)
+
     async def handle_challenge_added(self, event_data):
         """Handle new challenge event."""
         LOG.debug("handle_challenge_added running")
@@ -1016,10 +1030,7 @@ class HiloChallengeSensor(HiloEntity, SensorEntity):
             event_id = event_data.get("id")
             if event_id:
                 event = Event(**event_data)
-                if self._hilo.appreciation > 0:
-                    event.appreciation(self._hilo.appreciation)
-                if self._hilo.pre_cold > 0:
-                    event.pre_cold(self._hilo.pre_cold)
+                self._add_optional_phases(event)
                 self._events[event_id] = event
                 self._update_next_events()
 
@@ -1036,10 +1047,7 @@ class HiloChallengeSensor(HiloEntity, SensorEntity):
                 event_id = challenge.get("id")
                 if event_id:
                     event = Event(**challenge)
-                    if self._hilo.appreciation > 0:
-                        event.appreciation(self._hilo.appreciation)
-                    if self._hilo.pre_cold > 0:
-                        event.pre_cold(self._hilo.pre_cold)
+                    self._add_optional_phases(event)
                     self._events[event_id] = event
         self._update_next_events()
 
@@ -1073,10 +1081,7 @@ class HiloChallengeSensor(HiloEntity, SensorEntity):
                     current_event,
                 )
                 updated_event = Event(**{**current_event.as_dict(), **challenge})
-                if self._hilo.appreciation > 0:
-                    updated_event.appreciation(self._hilo.appreciation)
-                if self._hilo.pre_cold > 0:
-                    updated_event.pre_cold(self._hilo.pre_cold)
+                self._add_optional_phases(updated_event)
                 self._events[event_id] = updated_event
         self._update_next_events()
 
@@ -1132,10 +1137,7 @@ class HiloChallengeSensor(HiloEntity, SensorEntity):
             elif event_has_id:
                 current_event = self._events[event_id]
                 updated_event = Event(**{**current_event.as_dict(), **challenge})
-                if self._hilo.appreciation > 0:
-                    updated_event.appreciation(self._hilo.appreciation)
-                if self._hilo.pre_cold > 0:
-                    updated_event.pre_cold(self._hilo.pre_cold)
+                self._add_optional_phases(updated_event)
                 if baseline_wh > 0:
                     updated_event.update_allowed_wh(baseline_wh)
                 elif current_event.allowed_kWh > 0:

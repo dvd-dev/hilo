@@ -17,6 +17,7 @@ import voluptuous as vol
 
 from .const import (
     CONF_APPRECIATION_PHASE,
+    CONF_APPRECIATION_PHASE_PM,
     CONF_CHALLENGE_LOCK,
     CONF_GENERATE_ENERGY_METERS,
     CONF_LOG_TRACES,
@@ -60,6 +61,10 @@ STEP_OPTION_SCHEMA = vol.Schema(
         ): cv.boolean,
         vol.Optional(
             CONF_APPRECIATION_PHASE,
+            default=DEFAULT_APPRECIATION_PHASE,
+        ): cv.positive_int,
+        vol.Optional(
+            CONF_APPRECIATION_PHASE_PM,
             default=DEFAULT_APPRECIATION_PHASE,
         ): cv.positive_int,
         vol.Optional(
@@ -161,9 +166,14 @@ class HiloOptionsFlowHandler(config_entries.OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
+        options = self.config_entry.options
+        # Show the value PM challenges use until the PM option is saved, so that
+        # submitting the form for another option doesn't reset it to 0.
+        appreciation = options.get(CONF_APPRECIATION_PHASE, DEFAULT_APPRECIATION_PHASE)
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                STEP_OPTION_SCHEMA, self.config_entry.options
+                STEP_OPTION_SCHEMA,
+                {CONF_APPRECIATION_PHASE_PM: appreciation, **options},
             ),
         )
