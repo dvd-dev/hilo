@@ -53,6 +53,7 @@ from .api import HiloAuth
 from .config_flow import STEP_OPTION_SCHEMA, HiloFlowHandler
 from .const import (
     CONF_APPRECIATION_PHASE,
+    CONF_APPRECIATION_PHASE_PM,
     CONF_CHALLENGE_LOCK,
     CONF_GENERATE_ENERGY_METERS,
     CONF_LOG_TRACES,
@@ -477,6 +478,10 @@ class Hilo:
         self.hq_plan_name = DEFAULT_HQ_PLAN_NAME
         self.appreciation = entry.options.get(
             CONF_APPRECIATION_PHASE, DEFAULT_APPRECIATION_PHASE
+        )
+        # Entries saved before the PM option existed use one value for both.
+        self.appreciation_pm = entry.options.get(
+            CONF_APPRECIATION_PHASE_PM, self.appreciation
         )
         self.pre_cold = entry.options.get(CONF_PRE_COLD_PHASE, DEFAULT_PRE_COLD_PHASE)
         self.challenge_lock = entry.options.get(
