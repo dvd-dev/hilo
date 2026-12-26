@@ -565,3 +565,43 @@ async def test_meter_follows_its_device_energy_sensor(
         "sensor", UTILITY_METER_DOMAIN, f"{THERMOSTAT_METER_UNIQUE_ID}_{active_tariff}"
     )
     assert float(hass.states.get(tariff_sensor).state) > 0
+
+
+async def test_meter_switches_tariff_after_rename_and_reload(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+) -> None:
+    """Test a running meter follows tariff changes once its device is renamed."""
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+
+    thermostat = next(
+        device
+        for device in mock_api.get_device_cache.return_value
+        if device["name"] == "Thermostat 1"
+    )
+    thermostat["name"] = "Living Room"
+    with patch("custom_components.hilo.PLATFORMS", [Platform.SENSOR]):
+        assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+
+    # Usage over the plan's threshold switches the meters to the medium tariff.
+    hass.states.async_set(f"sensor.{HILO_ENERGY_TOTAL}_low", "1000")
+    mock_config_entry.runtime_data.check_tarif()
+    await hass.async_block_till_done()
+
+    for kwh in ("1.0", "3.0"):
+        hass.states.async_set(
+            THERMOSTAT_ENERGY_ENTITY_ID, kwh, {"unit_of_measurement": "kWh"}
+        )
+        await hass.async_block_till_done()
+
+    tariff_sensor = entity_registry.async_get_entity_id(
+        "sensor", UTILITY_METER_DOMAIN, f"{THERMOSTAT_METER_UNIQUE_ID}_medium"
+    )
+    assert float(hass.states.get(tariff_sensor).state) > 0
