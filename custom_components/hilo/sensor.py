@@ -13,6 +13,7 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
+from homeassistant.components.utility_meter.const import DATA_UTILITY
 from homeassistant.const import (
     CONF_SCAN_INTERVAL,
     CONF_UNIQUE_ID,
@@ -210,9 +211,18 @@ async def async_setup_entry(
             # A location has one smart meter, and its URN outlives a meter swap.
             if urn:
                 meter_unique_id = f"{urn}{METER_UNIQUE_ID_SUFFIX}"
+        # utility_meter can't drop a running meter, so after a rename the meter
+        # keeps its key until Home Assistant restarts.
+        for key, meter in hass.data.get(DATA_UTILITY, {}).items():
+            if meter.get(CONF_UNIQUE_ID) == meter_unique_id:
+                energy_entity = key
         net_consumption = device.net_consumption
         utility_manager.add_meter(
-            energy_entity, tariff_list, net_consumption, unique_id=meter_unique_id
+            energy_entity,
+            tariff_list,
+            net_consumption,
+            unique_id=meter_unique_id,
+            source_unique_id=device._energy_entity.unique_id,
         )
         hilo.energy_meter_keys.append(energy_entity)
         # add_meter settles which unique ID a key shared by devices keeps.
