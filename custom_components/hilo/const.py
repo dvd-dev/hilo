@@ -12,6 +12,7 @@ METER_UNIQUE_ID_SUFFIX = "-energy-meter"
 
 # Configurations
 CONF_APPRECIATION_PHASE = "appreciation_phase"
+CONF_APPRECIATION_PHASE_PM = "appreciation_phase_pm"
 DEFAULT_APPRECIATION_PHASE = 0
 
 CONF_CHALLENGE_LOCK = "challenge_lock"
