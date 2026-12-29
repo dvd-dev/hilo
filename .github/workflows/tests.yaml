@@ -25,7 +25,7 @@ jobs:
         python-version: ["3.13", "3.14"]
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v7.1.0
@@ -33,7 +33,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.3
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install dependencies
         run: |
@@ -41,11 +41,11 @@ jobs:
 
       - name: Run unit tests
         run: |
-          uv run --python ${{ matrix.python-version }} pytest -v --cov-report=html:htmlcov --cov-fail-under=50
+          uv run --python ${{ matrix.python-version }} pytest -v --cov-report=html:htmlcov --cov-fail-under=65
 
       - name: Upload Test & Coverage Results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: test-coverage-report-${{ matrix.python-version }}
           path: htmlcov/
@@ -56,7 +56,7 @@ jobs:
     name: Pre-commit
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
       - name: Set up Python ${{ env.DEFAULT_PYTHON }}
         uses: actions/setup-python@v7.1.0
@@ -64,7 +64,7 @@ jobs:
           python-version: ${{ env.DEFAULT_PYTHON }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.3
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install dependencies
         run: |
@@ -81,7 +81,7 @@ jobs:
     name: HACS
     steps:
       - name: Check out the repository
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@v7.0.1"
 
       - name: HACS validation
         uses: "hacs/action@main"
@@ -94,7 +94,7 @@ jobs:
     name: Hassfest
     steps:
       - name: Check out the repository
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@v7.0.1"
 
       - name: Hassfest validation
         uses: "home-assistant/actions/hassfest@master"

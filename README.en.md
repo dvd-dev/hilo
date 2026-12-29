@@ -13,9 +13,9 @@
 [![Installations (analytics)][installs-shield]][analytics]
 
 
-**BETA**
+**Unofficial integration**
 
-This is a Beta version. There will likely be bugs, issues, etc. Thank you for your patience and for opening "Issues".
+This is a an unofficial integration, maintained by the community. There will likely be bugs, issues, etc. Thank you for your patience and for opening "Issues".
 
 
 Please consult the [Wiki](https://github.com/dvd-dev/hilo/wiki) before opening issues, a lot of common questions are answered there.
@@ -104,7 +104,7 @@ This unofficial HACS integration allows you to use [Hilo](https://www.hiloenergi
 Then restart Home Assistant.
 
 ### 3️⃣ Clean up (optional)
-- Delete `hilo_state.yaml` and `hilo_eventhistory_state.yaml` from the Home Assistant configuration folder. `hilo_state.yaml` contains your Hilo login tokens.
+- Delete `hilo_state.yaml`, `hilo_eventhistory_state.yaml` and `hilo_eventhistory_state.yaml.imported` from the Home Assistant configuration folder. `hilo_state.yaml` contains your Hilo login tokens.
 - If you added `utility_meter:` to `configuration.yaml` only for Hilo, remove that line.
 - Remove the Hilo meters from the **Energy** dashboard.
 

@@ -6,17 +6,17 @@ import asyncio
 import contextlib
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from os.path import isfile
 
-import aiofiles
 from homeassistant.components.sensor import (
     RestoreSensor,
     SensorDeviceClass,
     SensorEntity,
     SensorStateClass,
 )
+from homeassistant.components.utility_meter.const import DATA_UTILITY
 from homeassistant.const import (
     CONF_SCAN_INTERVAL,
+    CONF_UNIQUE_ID,
     CURRENCY_DOLLAR,
     PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
@@ -39,7 +39,6 @@ except ImportError:
     _PARTS_PER_MILLION = CONCENTRATION_PARTS_PER_MILLION
 
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -50,8 +49,6 @@ from pyhilo.device import HiloDevice
 from pyhilo.device.climate import Climate
 from pyhilo.event import Event
 from pyhilo.util import from_utc_timestamp
-import yaml
-from yaml.scanner import ScannerError
 
 from . import Hilo, HiloConfigEntry
 from .const import (
@@ -68,6 +65,7 @@ from .const import (
     HILO_SENSOR_CLASSES,
     LOG,
     MAX_SUB_INTERVAL,
+    METER_UNIQUE_ID_SUFFIX,
     MIN_SCAN_INTERVAL,
     NOTIFICATION_SCAN_INTERVAL,
     REWARD_SCAN_INTERVAL,
@@ -77,6 +75,7 @@ from .const import (
 )
 from .entity import HiloEntity
 from .managers import EnergyManager, UtilityManager
+from .reward_history import RewardHistoryStore, RewardSeason
 
 PARALLEL_UPDATES = 0
 
@@ -105,14 +104,20 @@ def validate_tariff_list(tariff_config):
     return TARIFF_LIST
 
 
-def generate_entities_from_device(device, hilo, scan_interval):
+def generate_entities_from_device(
+    device,
+    hilo,
+    scan_interval,
+    history_store: RewardHistoryStore,
+    history: list[RewardSeason],
+):
     """Generate the entities from the device description."""
     entities = []
     if device.type == "Gateway":
         hilo.challenge_sensor = HiloChallengeSensor(hilo, device, scan_interval)
         entities.append(hilo.challenge_sensor)
         entities.append(
-            HiloRewardSensor(hilo, device, scan_interval),
+            HiloRewardSensor(hilo, device, scan_interval, history_store, history),
         )
         entities.append(
             HiloNotificationSensor(hilo, device, scan_interval),
@@ -171,7 +176,15 @@ async def async_setup_entry(
         default_tariff_list = validate_tariff_list(tariff_config)
     if generate_energy_meters:
         energy_manager = await EnergyManager().init(hass, energy_meter_period)
-        utility_manager = UtilityManager(hass, energy_meter_period, default_tariff_list)
+        utility_manager = UtilityManager(
+            hass, energy_meter_period, default_tariff_list, hilo._api.urn
+        )
+
+    hilo.energy_meter_keys = []
+    hilo.energy_meter_unique_ids = {}
+
+    history_store = RewardHistoryStore(hass, entry.entry_id)
+    history = await history_store.async_load()
 
     def create_energy_entity(hilo: Hilo, device: HiloDevice) -> None:
         device._energy_entity = EnergySensor(hilo, device)
@@ -184,15 +197,46 @@ async def async_setup_entry(
             )
             return
         tariff_list = default_tariff_list
+        # Independent of the device name and the meter key, so the registry can
+        # keep entity IDs stable when later releases change how keys are built.
+        meter_unique_id = f"{device.identifier.lower()}{METER_UNIQUE_ID_SUFFIX}"
+        urn = hilo._api.urn
+        if urn:
+            # The registry doesn't link these meters to a config entry, so the
+            # ID has to say which location they belong to.
+            meter_unique_id = f"{urn}-{meter_unique_id}"
         if device.type == "Meter":
             energy_entity = HILO_ENERGY_TOTAL
             tariff_list = validate_tariff_list(tariff_config)
+            # A location has one smart meter, and its URN outlives a meter swap.
+            if urn:
+                meter_unique_id = f"{urn}{METER_UNIQUE_ID_SUFFIX}"
+        # utility_meter can't drop a running meter, so after a rename the meter
+        # keeps its key until Home Assistant restarts.
+        for key, meter in hass.data.get(DATA_UTILITY, {}).items():
+            if meter.get(CONF_UNIQUE_ID) == meter_unique_id:
+                energy_entity = key
         net_consumption = device.net_consumption
-        utility_manager.add_meter(energy_entity, tariff_list, net_consumption)
+        utility_manager.add_meter(
+            energy_entity,
+            tariff_list,
+            net_consumption,
+            unique_id=meter_unique_id,
+            source_unique_id=device._energy_entity.unique_id,
+        )
+        hilo.energy_meter_keys.append(energy_entity)
+        # add_meter settles which unique ID a key shared by devices keeps.
+        hilo.energy_meter_unique_ids[energy_entity] = utility_manager.meter_configs[
+            energy_entity
+        ][CONF_UNIQUE_ID]
 
     for d in hilo.devices.all:
         LOG.debug("Adding device %s", d)
-        new_entities.extend(generate_entities_from_device(d, hilo, scan_interval))
+        new_entities.extend(
+            generate_entities_from_device(
+                d, hilo, scan_interval, history_store, history
+            )
+        )
         if d.has_attribute("power") and d.model not in UNMONITORED_DEVICES:
             # If we opt out the generation of meters we just create the power sensors
             if generate_energy_meters:
@@ -742,7 +786,14 @@ class HiloRewardSensor(HiloEntity, RestoreEntity, SensorEntity):
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _entity_component_unrecorded_attributes = frozenset({"history"})
 
-    def __init__(self, hilo, device, scan_interval):
+    def __init__(
+        self,
+        hilo,
+        device,
+        scan_interval,
+        history_store: RewardHistoryStore,
+        history: list[RewardSeason],
+    ):
         """Hilo Reward sensor initialization."""
         self._attr_name = "Recompenses Hilo"
 
@@ -765,30 +816,12 @@ class HiloRewardSensor(HiloEntity, RestoreEntity, SensorEntity):
             Platform.SENSOR,
         )
         LOG.debug("Setting up RewardSensor entity: %s", self._attr_name)
-        self._history_state_yaml: str = hilo._hass.config.path(
-            "hilo_eventhistory_state.yaml"
-        )
+        self._history_store = history_store
         self.scan_interval = timedelta(seconds=REWARD_SCAN_INTERVAL)
         self._state = 0
-        self._history = []
+        self._history = history
         self._events_to_poll = dict()
         self.async_update = Throttle(self.scan_interval)(self._async_update)
-        hilo.register_signalr_listener(self)
-
-        # When we update the list of reward history, we can end up making
-        # hundreds of calls to _save_history in a very short amount of time.
-        # With a debouncer, we can reduce this to a single save, which is more
-        # efficient (save can become pretty slow when the history is long) and
-        # makes sure Home Assistant is not slowed down. Some websocket could
-        # even lose connection due to the delay introduced by saving many times.
-        LOG.debug("Setting up debouncer for history saver")
-        self._save_history_debouncer = Debouncer(
-            hilo._hass,
-            LOG,
-            cooldown=5,  # Wait for 5 seconds before writing to file
-            immediate=False,
-            function=self._save_history,
-        )
 
     @property
     def state(self):
@@ -815,15 +848,19 @@ class HiloRewardSensor(HiloEntity, RestoreEntity, SensorEntity):
     async def async_added_to_hass(self):
         """Handle entity about to be added to hass event."""
         await super().async_added_to_hass()
+        self.async_on_remove(self._hilo.register_signalr_listener(self))
         last_state = await self.async_get_last_state()
         if last_state:
             self._last_update = dt_util.utcnow()
             self._state = last_state.state
-        cached = await self._load_history()
-        if cached:
-            self._history = cached
-        else:
+        if not self._history:
             await self._async_update()
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Save the history before a reload creates a new store that reads it."""
+        await super().async_will_remove_from_hass()
+        if self._history:
+            await self._history_store.async_save(self._history)
 
     async def handle_challenge_details_update(self, challenge):
         """Handle challenge details update from websocket."""
@@ -868,7 +905,7 @@ class HiloRewardSensor(HiloEntity, RestoreEntity, SensorEntity):
                                 season["events"], key=lambda x: int(x["event_id"])
                             )
                         ]
-                        await self._save_history_debouncer.async_call()
+                        self._history_store.async_delay_save(self._history)
                         return
                 LOG.debug("ChallengeId did not match, appending: %s", event["event_id"])
                 season["events"].append(event)
@@ -879,7 +916,7 @@ class HiloRewardSensor(HiloEntity, RestoreEntity, SensorEntity):
                     )
                 ]
 
-        await self._save_history_debouncer.async_call()
+        self._history_store.async_delay_save(self._history)
 
     async def _async_update(self):
         seasons = await self._hilo._api.get_seasons(self._hilo.devices.location_id)
@@ -896,7 +933,7 @@ class HiloRewardSensor(HiloEntity, RestoreEntity, SensorEntity):
             season_data["totalReward"] = total
 
         if seasons:
-            current_history = await self._load_history()
+            current_history = self._history
             new_history = []
 
             for idx, season in enumerate(seasons):
@@ -950,35 +987,9 @@ class HiloRewardSensor(HiloEntity, RestoreEntity, SensorEntity):
                 new_history.append(season)
 
             self._history = new_history
-            await self._save_history_debouncer.async_call()
+            self._history_store.async_delay_save(self._history)
             for event_id in self._events_to_poll:
                 await self._hilo.subscribe_to_challenge(event_id)
-
-    async def _load_history(self) -> list:
-        history: list = []
-        if isfile(self._history_state_yaml):
-            async with aiofiles.open(self._history_state_yaml) as yaml_file:
-                LOG.debug("Loading history state from yaml")
-                content = await yaml_file.read()
-                try:
-                    history = await asyncio.get_running_loop().run_in_executor(
-                        None, yaml.safe_load, content
-                    )
-                except ScannerError:
-                    LOG.error("History state YAML is corrupted, resetting to default.")
-                if not history or not isinstance(history, list):
-                    LOG.error("History state YAML is invalid, resetting to default.")
-                    history = []
-
-        return history
-
-    async def _save_history(self):
-        async with aiofiles.open(self._history_state_yaml, mode="w") as yaml_file:
-            LOG.debug("Saving history state to yaml file")
-            content = await asyncio.get_running_loop().run_in_executor(
-                None, yaml.dump, self._history
-            )
-            await yaml_file.write(content)
 
 
 class HiloChallengeSensor(HiloEntity, SensorEntity):
@@ -1029,7 +1040,6 @@ class HiloChallengeSensor(HiloEntity, SensorEntity):
         self.async_update = Throttle(timedelta(seconds=MIN_SCAN_INTERVAL))(
             self._async_update
         )
-        hilo.register_signalr_listener(self)
 
     async def handle_challenge_added(self, event_data):
         """Handle new challenge event."""
@@ -1223,6 +1233,7 @@ class HiloChallengeSensor(HiloEntity, SensorEntity):
     async def async_added_to_hass(self):
         """Handle entity about to be added to hass event."""
         await super().async_added_to_hass()
+        self.async_on_remove(self._hilo.register_signalr_listener(self))
 
         await self._hilo.subscribe_to_challengelist()
 
@@ -1401,6 +1412,16 @@ class HiloCostTotalSensor(HiloEntity, SensorEntity):
         return
 
     @property
+    def last_reset(self) -> datetime:
+        """Return the start of the current cost cycle (midnight today).
+
+        The total restarts at midnight: the daily energy meters reset and
+        the prorated access fee starts over. Without last_reset, Home
+        Assistant reads that drop as a negative cost.
+        """
+        return dt_util.start_of_local_day()
+
+    @property
     def tariff_config(self):
         """Return the active tariff configuration."""
         return self._hilo.get_tariff_config()
@@ -1413,7 +1434,7 @@ class HiloCostTotalSensor(HiloEntity, SensorEntity):
             rate = self.tariff_config.get(tarif, 0)
             if rate <= 0:
                 continue
-            energy_entity = f"sensor.{HILO_ENERGY_TOTAL}_{tarif}"
+            energy_entity = self._hilo.tariff_sensor_entity_id(HILO_ENERGY_TOTAL, tarif)
             energy_state = self._hilo._hass.states.get(energy_entity)
             if energy_state is None or energy_state.state in ("unknown", "unavailable"):
                 continue
@@ -1453,7 +1474,9 @@ class HiloCostTotalSensor(HiloEntity, SensorEntity):
         for tarif in ["low", "medium", "high"]:
             rate = self.tariff_config.get(tarif, 0)
             if rate > 0:
-                energy_entity = f"sensor.{HILO_ENERGY_TOTAL}_{tarif}"
+                energy_entity = self._hilo.tariff_sensor_entity_id(
+                    HILO_ENERGY_TOTAL, tarif
+                )
                 energy_state = self._hilo._hass.states.get(energy_entity)
                 kwh = 0.0
                 if energy_state is not None and energy_state.state not in (

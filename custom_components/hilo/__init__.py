@@ -15,6 +15,7 @@ from homeassistant.components.select import (
     SERVICE_SELECT_OPTION,
 )
 from homeassistant.components.sensor import SensorDeviceClass
+from homeassistant.components.utility_meter.const import DOMAIN as UTILITY_DOMAIN
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     ATTR_DEVICE_CLASS,
@@ -27,7 +28,7 @@ from homeassistant.const import (
     Platform,
     __short_version__ as current_version,
 )
-from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import (
     config_entry_oauth2_flow,
@@ -43,7 +44,7 @@ from pyhilo import API
 from pyhilo.device import HiloDevice
 from pyhilo.devices import Devices
 from pyhilo.event import Event
-from pyhilo.exceptions import HiloError
+from pyhilo.exceptions import HiloError, InvalidCredentialsError, RequestError
 from pyhilo.graphql import GraphQlHelper
 from pyhilo.signalr import SignalREvent, signalr_event_from_payload
 from pyhilo.util import from_utc_timestamp, time_diff
@@ -81,12 +82,16 @@ from .repairs import (
     async_delete_unknown_source_tracker_deprecation_issue,
     async_manage_unknown_source_tracker_deprecation_issue,
 )
+from .reward_history import RewardHistoryStore
+from .util import InvalidTokenError, location_hilo_id_from_token
 
 if TYPE_CHECKING:
     from .sensor import HiloChallengeSensor
 
 DISPATCHER_TOPIC_SIGNALR_EVENT = "pyhilo_signalr_event"
-SIGNAL_UPDATE_ENTITY = "pyhilo_device_update_{}"
+# Formatted with the config entry ID, then the device's hilo_id: two Hilo
+# accounts can have devices with the same hilo_id.
+SIGNAL_UPDATE_ENTITY = "pyhilo_device_update_{}_{}"
 COORDINATOR_AWARE_PLATFORMS = [Platform.SENSOR]
 PLATFORMS = COORDINATOR_AWARE_PLATFORMS + [
     Platform.CLIMATE,
@@ -229,12 +234,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiloConfigEntry) -> bool
             state_yaml=hass.config.path("hilo_state.yaml"),
         )
 
-    except (TimeoutError, client_exceptions.ClientConnectorError) as err:
-        LOG.debug("Timeout")
+    # Recent HA token refresh errors subclass both these and ClientResponseError,
+    # so they must be matched before the status-based mapping below.
+    except (ConfigEntryAuthFailed, ConfigEntryNotReady):
+        raise
+    except InvalidCredentialsError as err:
+        raise ConfigEntryAuthFailed from err
+    except client_exceptions.ClientResponseError as err:
+        # Older HA versions raise this directly when the token refresh is rejected.
+        if err.status in (400, 401):
+            raise ConfigEntryAuthFailed from err
         raise ConfigEntryNotReady from err
-
-    except Exception as err:
-        raise ConfigEntryAuthFailed(err) from err
+    except (RequestError, client_exceptions.ClientError, TimeoutError) as err:
+        raise ConfigEntryNotReady from err
 
     _async_standardize_config_entry(hass, entry)
     scan_interval = current_options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
@@ -263,7 +275,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiloConfigEntry) -> bool
         },
     }
     for old_id, new_id in energy_entity_renames.items():
-        if old_id == new_id or not entity_registry.async_get(old_id):
+        old_entry = entity_registry.async_get(old_id)
+        if (
+            old_id == new_id
+            or not old_entry
+            or old_entry.config_entry_id != entry.entry_id
+        ):
             continue
         if entity_registry.async_get(new_id):
             LOG.info(
@@ -298,7 +315,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiloConfigEntry) -> bool
         "sensor.hilo_gateway": "sensor.hilo_gateway",
     }
     for old_id, new_id in gateway_entity_renames.items():
-        if old_id == new_id or not entity_registry.async_get(old_id):
+        old_entry = entity_registry.async_get(old_id)
+        if (
+            old_id == new_id
+            or not old_entry
+            or old_entry.config_entry_id != entry.entry_id
+        ):
             continue
         if entity_registry.async_get(new_id):
             LOG.info(
@@ -385,7 +407,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: HiloConfigEntry) -> boo
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: HiloConfigEntry) -> None:
-    """Clean up repair issues when a Hilo config entry is removed."""
+    """Delete the data stored for a removed config entry."""
+    await RewardHistoryStore(hass, entry.entry_id).async_remove()
     async_delete_unknown_source_tracker_deprecation_issue(hass, entry.entry_id)
 
 
@@ -403,22 +426,50 @@ async def async_remove_config_entry_device(
     )
 
 
-async def async_migrate_entry(hass, config_entry: ConfigEntry):
+async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
     """Migrate old entry."""
-    LOG.debug("Migrating from version %s", config_entry.version)
+    LOG.debug(
+        "Migrating from version %s.%s",
+        config_entry.version,
+        config_entry.minor_version,
+    )
 
-    if config_entry.version > 1:
-        # This means the user has downgraded from a future version
+    # A newer minor version stays compatible, so a downgrade keeps working.
+    # TODO: Remove once support for Home Assistant <2026.7 is dropped
+    if config_entry.version > HiloFlowHandler.VERSION:
         return False
 
     if config_entry.version == 1:
-        config_entry.version = 2
         hass.config_entries.async_update_entry(
-            config_entry, unique_id="hilo", data={"auth_implementation": "hilo"}
+            config_entry,
+            unique_id=DOMAIN,
+            data={"auth_implementation": DOMAIN},
+            version=2,
+            minor_version=1,
         )
 
-    LOG.debug("Migration to version %s successful", config_entry.version)
+    if config_entry.minor_version < 2 and "token" in config_entry.data:
+        try:
+            unique_id = location_hilo_id_from_token(
+                config_entry.data["token"]["access_token"]
+            )
+        except InvalidTokenError:
+            # Raising here would block setup; staying on minor version 1 retries
+            # the migration at the next startup, with a refreshed token.
+            LOG.warning(
+                "Could not read the location from the stored token; "
+                "keeping the legacy unique ID until the next startup"
+            )
+            return True
+        hass.config_entries.async_update_entry(
+            config_entry, unique_id=unique_id, minor_version=2
+        )
 
+    LOG.debug(
+        "Migration to version %s.%s successful",
+        config_entry.version,
+        config_entry.minor_version,
+    )
     return True
 
 
@@ -458,6 +509,8 @@ class Hilo:
         self.cost_sensors: dict = {}
         # This gets filled in by the sensor platform:
         self.challenge_sensor: HiloChallengeSensor | None = None
+        self.energy_meter_keys: list[str] = []
+        self.energy_meter_unique_ids: dict[str, str] = {}
         # This will get filled in by async_init:
         self.coordinator: HiloCoordinator | None = None
         self.unknown_tracker_device: HiloDevice | None = None
@@ -481,10 +534,17 @@ class Hilo:
         if self._api.log_traces:
             LOG.debug("Heartbeat: %s", time_diff(heartbeat_time, event.timestamp))
 
-    def register_signalr_listener(self, listener):
-        """Register a listener for SignalR events."""
+    @callback
+    def register_signalr_listener(self, listener: object) -> CALLBACK_TYPE:
+        """Register a listener for SignalR events and return its remover."""
         LOG.debug("Registering SignalR listener: %s", listener.__class__.__name__)
         self._signalr_listeners.append(listener)
+
+        @callback
+        def _remove_listener() -> None:
+            self._signalr_listeners.remove(listener)
+
+        return _remove_listener
 
     async def _handle_signalr_message(self, event):
         """Process SignalR messages and notify listeners."""
@@ -602,7 +662,8 @@ class Hilo:
             # runs (scan_interval) to have updated data in the dashboard.
             for device in updated_devices:
                 async_dispatcher_send(
-                    self._hass, SIGNAL_UPDATE_ENTITY.format(device.hilo_id)
+                    self._hass,
+                    SIGNAL_UPDATE_ENTITY.format(self.entry.entry_id, device.hilo_id),
                 )
 
         elif event.target == "DeviceListInitialValuesReceived":
@@ -636,7 +697,8 @@ class Hilo:
             updated_devices = self.devices.parse_values_received(event.arguments[0])
             for device in updated_devices:
                 async_dispatcher_send(
-                    self._hass, SIGNAL_UPDATE_ENTITY.format(device.hilo_id)
+                    self._hass,
+                    SIGNAL_UPDATE_ENTITY.format(self.entry.entry_id, device.hilo_id),
                 )
 
     @callback
@@ -1149,7 +1211,7 @@ class Hilo:
                         )
 
         tarif = "low"
-        base_sensor = f"sensor.{HILO_ENERGY_TOTAL}_low"
+        base_sensor = self.tariff_sensor_entity_id(HILO_ENERGY_TOTAL, "low")
         energy_used = self._hass.states.get(base_sensor)
         if energy_used and energy_used.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             try:
@@ -1191,10 +1253,10 @@ class Hilo:
             self.high_times,
         )
 
-        # ic-dev21 : make sure the select for all meters still work by moving this here
-        for state in self._hass.states.async_all():
-            entity = state.entity_id
-            self.set_tarif(entity, state.state, tarif)
+        for meter_key in self.energy_meter_keys:
+            if self.untarificated_devices and meter_key != HILO_ENERGY_TOTAL:
+                continue
+            self.set_tarif(f"select.{meter_key}", tarif)
 
     def handle_unknown_power(self):
         """Take care of the unknown source meter."""
@@ -1280,36 +1342,38 @@ class Hilo:
             self.set_state(entity, None, new_attrs=new_attrs, keep_state=True)
 
     @callback
-    def set_tarif(self, entity, current, new):
+    def tariff_sensor_entity_id(self, meter_key: str, tariff: str) -> str:
+        """Return the entity ID of one of a meter's tariff sensors."""
+        legacy_entity_id = f"sensor.{meter_key}_{tariff}"
+        if (unique_id := self.energy_meter_unique_ids.get(meter_key)) is None:
+            return legacy_entity_id
+        # The registry follows entity IDs users change in the UI.
+        return (
+            er.async_get(self._hass).async_get_entity_id(
+                "sensor", UTILITY_DOMAIN, f"{unique_id}_{tariff}"
+            )
+            or legacy_entity_id
+        )
+
+    @callback
+    def set_tarif(self, entity_id: str, new: str) -> None:
         """Set the tarif on the select entity if needed."""
-        if self.untarificated_devices and entity != f"select.{HILO_ENERGY_TOTAL}":
+        if (current := self._hass.states.get(entity_id)) is None:
             return
-        if entity.startswith("select.hilo_energy") and current != new:
-            LOG.debug(
-                "check_tarif: Changing tarif of %s from %s to %s", entity, current, new
+        if current.state == new:
+            return
+        LOG.debug(
+            "check_tarif: Changing tarif of %s from %s to %s",
+            entity_id,
+            current.state,
+            new,
+        )
+        data = {ATTR_OPTION: new, "entity_id": entity_id}
+        self._hass.async_create_task(
+            self._hass.services.async_call(
+                SELECT_DOMAIN, SERVICE_SELECT_OPTION, data, context=Context()
             )
-            context = Context()
-            data = {ATTR_OPTION: new, "entity_id": entity}
-            self._hass.async_create_task(
-                self._hass.services.async_call(
-                    SELECT_DOMAIN, SERVICE_SELECT_OPTION, data, context=context
-                )
-            )
-        if (
-            entity.startswith("select.")
-            and entity.endswith("_hilo_energy")
-            and current != new
-        ):
-            LOG.debug(
-                "check_tarif: Changing tarif of %s from %s to %s", entity, current, new
-            )
-            context = Context()
-            data = {ATTR_OPTION: new, "entity_id": entity}
-            self._hass.async_create_task(
-                self._hass.services.async_call(
-                    SELECT_DOMAIN, SERVICE_SELECT_OPTION, data, context=context
-                )
-            )
+        )
 
     @callback
     def async_migrate_unique_id(
@@ -1334,6 +1398,11 @@ class Hilo:
         ) is None:
             LOG.debug("Unique ID %s does not need to be migrated", old_unique_id)
             return
+        # Legacy unique IDs were derived from names alone, so they can belong
+        # to another account's entry.
+        if entity_registry.async_get(entity_id).config_entry_id != self.entry.entry_id:
+            LOG.debug("Unique ID %s belongs to another account", old_unique_id)
+            return
         if new_entity_id := entity_registry.async_get_entity_id(
             platform, DOMAIN, new_unique_id
         ):
@@ -1357,4 +1426,6 @@ class Hilo:
     @callback
     def handle_subscription_result(self, hilo_id: str) -> None:
         """Handle subscription result by notifying entities."""
-        async_dispatcher_send(self._hass, SIGNAL_UPDATE_ENTITY.format(hilo_id))
+        async_dispatcher_send(
+            self._hass, SIGNAL_UPDATE_ENTITY.format(self.entry.entry_id, hilo_id)
+        )

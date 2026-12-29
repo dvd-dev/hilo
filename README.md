@@ -12,9 +12,9 @@
 [![discord][discord-shield]][discord]
 [![Installations (analytics)][installs-shield]][analytics]
 
-**BETA**
+**Intégration Non-officelle**
 
-Ceci est une version Bêta. Il y aura probablement des bogues, irritants, etc. Merci pour votre patience et d'ouvrir des "Issues".
+Ceci est une intégration non-officielle, maintenue par la communauté. Il y aura probablement des bogues, irritants, etc. Merci pour votre patience et d'ouvrir des "Issues".
 
 Merci de consulter le [Wiki](https://github.com/dvd-dev/hilo/wiki) avant de créer des "Issues", plusieurs questions communes s'y trouvent.
 
@@ -104,7 +104,7 @@ les cas ne sont pas traités encore.
 Redémarrez ensuite Home Assistant.
 
 ### 3️⃣ Nettoyage (optionnel)
-- Supprimez `hilo_state.yaml` et `hilo_eventhistory_state.yaml` du dossier de configuration de Home Assistant. `hilo_state.yaml` contient vos jetons de connexion Hilo.
+- Supprimez `hilo_state.yaml`, `hilo_eventhistory_state.yaml` et `hilo_eventhistory_state.yaml.imported` du dossier de configuration de Home Assistant. `hilo_state.yaml` contient vos jetons de connexion Hilo.
 - Si vous avez ajouté `utility_meter:` à `configuration.yaml` uniquement pour Hilo, retirez cette ligne.
 - Retirez les compteurs Hilo du tableau de bord **Énergie**.
 

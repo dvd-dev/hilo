@@ -25,16 +25,12 @@ rules:
   docs-conditions:
     status: exempt
     comment: The integration does not provide conditions.
-  entity-event-setup:
-    status: todo
-    comment: Reward and challenge sensors register SignalR listeners in __init__, not async_added_to_hass.
+  entity-event-setup: done
   entity-unique-id: done
   has-entity-name: todo
   runtime-data: done
   test-before-configure: done
-  test-before-setup:
-    status: todo
-    comment: Setup raises, but any client error is reported as an auth failure.
+  test-before-setup: done
   unique-config-entry:
     status: done
     comment: Only one entry is allowed; multiple accounts would need a per-location unique ID.
@@ -42,7 +38,7 @@ rules:
   # Silver
   action-exceptions:
     status: todo
-    comment: Climate raises HomeAssistantError; light and switch let library errors propagate.
+    comment: Climate and switch raise HomeAssistantError; light let library errors propagate.
   config-entry-unloading: done
   docs-configuration-parameters: done
   docs-installation-parameters:

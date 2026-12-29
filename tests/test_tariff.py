@@ -3,10 +3,17 @@
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from homeassistant.components.select import (
+    DOMAIN as SELECT_DOMAIN,
+    SERVICE_SELECT_OPTION,
+)
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_mock_service,
+)
 
 from custom_components.hilo import Hilo
 from custom_components.hilo.const import (
@@ -16,6 +23,8 @@ from custom_components.hilo.const import (
     HILO_ENERGY_TOTAL,
 )
 from custom_components.hilo.sensor import HiloCostTotalSensor, async_setup_entry
+
+from . import TEST_EMAIL, TEST_LOCATION_HILO_ID, make_token
 
 
 class DummyCostSensor:
@@ -33,11 +42,14 @@ def create_mock_hilo(hass: HomeAssistant, hq_plan_name: str = "flex d") -> Hilo:
     """Create a lightweight Hilo instance for unit testing."""
     hilo = Hilo.__new__(Hilo)
     hilo._hass = hass
+    hilo._api = MagicMock(urn=TEST_LOCATION_HILO_ID)
     hilo.hq_plan_name = hq_plan_name
     hilo.generate_energy_meters = True
     hilo.untarificated_devices = False
     hilo.track_unknown_sources = False
     hilo.challenge_sensor = None
+    hilo.energy_meter_keys = []
+    hilo.energy_meter_unique_ids = {}
     hilo.cost_sensors = {
         "low": DummyCostSensor(CONF_TARIFF["flex d"]["low"]),
         "medium": DummyCostSensor(CONF_TARIFF["flex d"]["medium"]),
@@ -157,6 +169,41 @@ def test_check_tarif_high_tier_during_challenge(hass: HomeAssistant):
     assert hilo.cost_sensors["current"]._cost == CONF_TARIFF["flex d"]["high"]
 
 
+@pytest.mark.parametrize(
+    ("untarificated_devices", "expected_selects"),
+    [
+        pytest.param(
+            False,
+            [f"select.{HILO_ENERGY_TOTAL}", "select.smart_plug_hilo_energy"],
+            id="all_meters",
+        ),
+        pytest.param(True, [f"select.{HILO_ENERGY_TOTAL}"], id="untarificated"),
+    ],
+)
+async def test_check_tarif_switches_own_meters(
+    hass: HomeAssistant, untarificated_devices: bool, expected_selects: list[str]
+) -> None:
+    """Test check_tarif only switches the tariff selects of the meters it created."""
+    hilo = create_mock_hilo(hass, "flex d")
+    hilo.untarificated_devices = untarificated_devices
+    hilo.energy_meter_keys = [HILO_ENERGY_TOTAL, "smart_plug_hilo_energy"]
+    for select in (
+        f"select.{HILO_ENERGY_TOTAL}",
+        "select.smart_plug_hilo_energy",
+        "select.unrelated_hilo_energy",
+    ):
+        hass.states.async_set(select, "medium")
+    calls = async_mock_service(hass, SELECT_DOMAIN, SERVICE_SELECT_OPTION)
+
+    with patch.object(hilo, "check_season", return_value=False):
+        hilo.check_tarif()
+    await hass.async_block_till_done()
+
+    assert [call.data for call in calls] == [
+        {"entity_id": select, "option": "low"} for select in expected_selects
+    ]
+
+
 async def test_check_tarif_season_change_transition(hass: HomeAssistant):
     """Test dynamic rate transition when season changes from winter to summer."""
     hilo = create_mock_hilo(hass, "flex d")
@@ -184,12 +231,14 @@ async def test_sensor_rates_flex_d_initialization(
     """Test that flex d sensors initialize with correct seasonal rates right away."""
     entry = MockConfigEntry(
         domain=DOMAIN,
-        data={"auth_implementation": "hilo", "token": "123"},
+        title=TEST_EMAIL,
+        data={"auth_implementation": DOMAIN, "token": make_token()},
         options={
             CONF_GENERATE_ENERGY_METERS: True,
         },
-        unique_id="hilo",
+        unique_id=TEST_LOCATION_HILO_ID,
         version=2,
+        minor_version=2,
     )
 
     expected_low = (

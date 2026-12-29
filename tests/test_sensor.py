@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.sensor import (
+    ATTR_LAST_RESET,
     DOMAIN as SENSOR_DOMAIN,
     SensorExtraStoredData,
 )
@@ -31,8 +32,14 @@ from custom_components.hilo.const import (
     HILO_ENERGY_TOTAL,
     MAX_SUB_INTERVAL,
 )
+from custom_components.hilo.sensor import HiloChallengeSensor, HiloRewardSensor
 
-from . import setup_with_selected_platforms
+from . import (
+    TEST_EMAIL,
+    TEST_LOCATION_HILO_ID,
+    make_token,
+    setup_with_selected_platforms,
+)
 
 SMART_PLUG_ENERGY_ENTITY_ID = "sensor.smart_plug_hilo_energy"
 SMART_PLUG_DEVICE_ID = 111004
@@ -44,6 +51,7 @@ ENERGY_SENSOR_ENTITY_IDS = (
     "sensor.water_heater_controller_hilo_energy",
     "sensor.calypso_water_heater_hilo_energy",
 )
+COST_TOTAL_ENTITY_ID = "sensor.hilo_cost_total"
 HUMIDITY_ENTITY_ID = "sensor.thermostat_1_humidity"
 HUMIDITY_UNIQUE_ID = "1a2b3c4d5e6f-humidity"
 
@@ -78,10 +86,12 @@ def mock_config_entry() -> MockConfigEntry:
     """Return a config entry with energy meter generation enabled."""
     return MockConfigEntry(
         domain=DOMAIN,
-        data={"auth_implementation": "hilo", "token": "123"},
+        title=TEST_EMAIL,
+        data={"auth_implementation": DOMAIN, "token": make_token()},
         options={CONF_GENERATE_ENERGY_METERS: True},
-        unique_id="hilo",
+        unique_id=TEST_LOCATION_HILO_ID,
         version=2,
+        minor_version=2,
     )
 
 
@@ -253,7 +263,10 @@ async def test_energy_sensor_left_riemann_accumulation(
 
     def push_power(watts: float) -> None:
         device.update(Power={"value": watts})
-        async_dispatcher_send(hass, SIGNAL_UPDATE_ENTITY.format(device.hilo_id))
+        async_dispatcher_send(
+            hass,
+            SIGNAL_UPDATE_ENTITY.format(mock_config_entry.entry_id, device.hilo_id),
+        )
 
     # Initialize baseline at 0 W, then step to 3600 W after 1h -> 0.00 kWh.
     push_power(0)
@@ -317,7 +330,9 @@ async def test_energy_sensor_max_sub_interval_timer(
     assert device is not None
     # 3600 W for 120s (MAX_SUB_INTERVAL) = 0.12 kWh.
     device.update(Power={"value": 3600})
-    async_dispatcher_send(hass, SIGNAL_UPDATE_ENTITY.format(device.hilo_id))
+    async_dispatcher_send(
+        hass, SIGNAL_UPDATE_ENTITY.format(mock_config_entry.entry_id, device.hilo_id)
+    )
     await hass.async_block_till_done()
 
     freezer.tick(timedelta(seconds=MAX_SUB_INTERVAL))
@@ -429,3 +444,73 @@ async def test_humidity_sensor_unknown_when_reading_missing(
     state = hass.states.get(HUMIDITY_ENTITY_ID)
     assert state is not None
     assert state.state == STATE_UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "expected_last_reset"),
+    [
+        pytest.param(timedelta(0), "2026-10-28T00:00:00-07:00", id="same_day"),
+        pytest.param(timedelta(days=1), "2026-10-29T00:00:00-07:00", id="next_day"),
+    ],
+)
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_cost_total_last_reset_is_local_midnight(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    elapsed: timedelta,
+    expected_last_reset: str,
+) -> None:
+    """Test the total cost sensor resets at the start of each local day."""
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+
+    freezer.tick(elapsed)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    state = hass.states.get(COST_TOTAL_ENTITY_ID)
+    assert state is not None
+    assert state.attributes[ATTR_LAST_RESET] == expected_last_reset
+
+
+@pytest.mark.parametrize(
+    "sensor_class",
+    [
+        pytest.param(HiloRewardSensor, id="reward"),
+        pytest.param(HiloChallengeSensor, id="challenge"),
+    ],
+)
+async def test_signalr_listener_registered_when_added(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    sensor_class: type[HiloRewardSensor | HiloChallengeSensor],
+) -> None:
+    """Test the sensor listens to SignalR events once added to Home Assistant."""
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+
+    listeners = mock_config_entry.runtime_data._signalr_listeners
+    assert [type(listener) for listener in listeners].count(sensor_class) == 1
+
+
+async def test_signalr_listeners_removed_on_unload(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+) -> None:
+    """Test unloading the entry stops the sensors from listening to SignalR events."""
+    await setup_with_selected_platforms(
+        hass, mock_config_entry, [Platform.SENSOR], mock_api
+    )
+    hilo = mock_config_entry.runtime_data
+
+    with patch("custom_components.hilo.PLATFORMS", [Platform.SENSOR]):
+        assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hilo._signalr_listeners == []
