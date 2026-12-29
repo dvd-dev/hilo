@@ -62,7 +62,7 @@
         "step": {
           "confirm": {
             "title": "Désactiver le suivi des sources inconnues",
-            "description": "L'option de suivi des sources de consommation inconnues (`Suivre les sources de consommation inconnues`) est obsolète et sera supprimée dans une future version.\n\nUtilisez plutôt la consommation non suivie intégrée du [tableau de bord Énergie](/config/energy) de Home Assistant ou un capteur Template.\n\nMettez à jour vos tableaux de bord (y compris Énergie), modèles, groupes, automatisations ou scripts qui utilisent les entités du suivi des sources inconnues, puis sélectionnez **Valider** pour désactiver l'option et supprimer ses entités et son appareil. Si les compteurs d'énergie étaient activés, les compteurs de consommation générés disparaîtront après le redémarrage de Home Assistant."
+            "description": "L'option de suivi des sources de consommation inconnues (`Suivre les sources de consommation inconnues`) est obsolète et sera supprimée dans une future version.\n\nUtilisez plutôt la consommation non suivie intégrée du [tableau de bord Énergie](/config/energy) de Home Assistant ou un capteur Template.\n\nMettez à jour vos tableaux de bord (y compris Énergie), modèles, groupes, automatisations ou scripts qui utilisent les entités du suivi des sources inconnues, puis sélectionnez **Valider** pour désactiver l'option et supprimer ses entités et son appareil."
           }
         }
       }
@@ -73,7 +73,7 @@
         "step": {
           "confirm": {
             "title": "Désactiver le suivi des sources inconnues",
-            "description": "L'option de suivi des sources de consommation inconnues (`Suivre les sources de consommation inconnues`) est obsolète et sera supprimée dans une future version.\n\nUtilisez plutôt la consommation non suivie intégrée du [tableau de bord Énergie](/config/energy) de Home Assistant ou un capteur Template.\n\nSes entités sont encore utilisées dans les automatisations ou scripts suivants :\n{items}\n\nMettez-les à jour, ainsi que tout tableau de bord (y compris Énergie), modèle ou groupe, puis sélectionnez **Valider** pour désactiver l'option et supprimer ses entités et son appareil. Si les compteurs d'énergie étaient activés, les compteurs de consommation générés disparaîtront après le redémarrage de Home Assistant."
+            "description": "L'option de suivi des sources de consommation inconnues (`Suivre les sources de consommation inconnues`) est obsolète et sera supprimée dans une future version.\n\nUtilisez plutôt la consommation non suivie intégrée du [tableau de bord Énergie](/config/energy) de Home Assistant ou un capteur Template.\n\nSes entités sont encore utilisées dans les automatisations ou scripts suivants :\n{items}\n\nMettez-les à jour, ainsi que tout tableau de bord (y compris Énergie), modèle ou groupe, puis sélectionnez **Valider** pour désactiver l'option et supprimer ses entités et son appareil."
           }
         }
       }

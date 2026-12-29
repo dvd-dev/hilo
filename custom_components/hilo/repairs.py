@@ -8,6 +8,7 @@ from homeassistant.components.automation import (
 )
 from homeassistant.components.repairs import ConfirmRepairFlow, RepairsFlow
 from homeassistant.components.script import scripts_with_device, scripts_with_entity
+from homeassistant.components.utility_meter.const import DOMAIN as UTILITY_DOMAIN
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResult
@@ -24,6 +25,7 @@ from .const import (
     DOMAIN,
     ISSUE_DEPRECATED_UNKNOWN_SOURCE_TRACKER,
     LOG,
+    METER_UNIQUE_ID_SUFFIX,
     TARIFF_LIST,
     UNKNOWN_SOURCE_TRACKER_IDENTIFIER,
     UNKNOWN_SOURCE_TRACKER_UTILITY_METER,
@@ -59,6 +61,28 @@ def _get_tracker_device_and_entities(
         if entity_entry.platform == DOMAIN
     ]
     return device_entry, entities
+
+
+def _get_tracker_meter_entities(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> list[er.RegistryEntry]:
+    """Return the tracker's utility meter entities of this config entry.
+
+    They belong to utility_meter and have no device or config entry, so only
+    their unique ID, which starts with the location, tells whose they are.
+    """
+    meter_unique_id = (
+        f"{entry.unique_id}-{UNKNOWN_SOURCE_TRACKER_IDENTIFIER}{METER_UNIQUE_ID_SUFFIX}"
+    )
+    return [
+        entity_entry
+        for entity_entry in er.async_get(hass).entities.values()
+        if entity_entry.platform == UTILITY_DOMAIN
+        and (
+            entity_entry.unique_id == meter_unique_id
+            or entity_entry.unique_id.startswith(f"{meter_unique_id}_")
+        )
+    ]
 
 
 def _get_referencing_items(
@@ -112,6 +136,7 @@ def async_manage_unknown_source_tracker_deprecation_issue(
     device_entry, hilo_entities = _get_tracker_device_and_entities(hass, entry.entry_id)
     tracked_entity_ids = (
         {entity.entity_id for entity in hilo_entities}
+        | {entity.entity_id for entity in _get_tracker_meter_entities(hass, entry)}
         | {
             f"sensor.{UNKNOWN_SOURCE_TRACKER_UTILITY_METER}_{tariff}"
             for tariff in (*TARIFF_LIST, "total")
@@ -166,17 +191,21 @@ class DeprecatedUnknownSourceTrackerRepairFlow(RepairsFlow):
     ) -> FlowResult:
         """Confirm disabling the Unknown Source Tracker and removing its entities."""
         if user_input is not None:
+            entry = self.hass.config_entries.async_get_entry(self._entry_id)
             # Remove registry entries before updating options so reload sees none left.
             device_entry, hilo_entities = _get_tracker_device_and_entities(
                 self.hass, self._entry_id
             )
             entity_registry = er.async_get(self.hass)
-            for entity_entry in hilo_entities:
+            meter_entities = (
+                _get_tracker_meter_entities(self.hass, entry) if entry else []
+            )
+            for entity_entry in (*hilo_entities, *meter_entities):
                 entity_registry.async_remove(entity_entry.entity_id)
             if device_entry is not None:
                 dr.async_get(self.hass).async_remove_device(device_entry.id)
 
-            if entry := self.hass.config_entries.async_get_entry(self._entry_id):
+            if entry:
                 self.hass.config_entries.async_update_entry(
                     entry, options={**entry.options, CONF_TRACK_UNKNOWN_SOURCES: False}
                 )

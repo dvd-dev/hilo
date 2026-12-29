@@ -28,11 +28,28 @@ from custom_components.hilo.const import (
 )
 from custom_components.hilo.repairs import async_create_fix_flow
 
-from . import patch_hilo_setup, setup_with_selected_platforms
+from . import (
+    OTHER_LOCATION_HILO_ID,
+    TEST_LOCATION_HILO_ID,
+    patch_hilo_setup,
+    setup_with_selected_platforms,
+)
 
 TRACKER_POWER_ENTITY = "sensor.unknown_source_tracker_power"
 TRACKER_POWER_UID = f"{UNKNOWN_SOURCE_TRACKER_IDENTIFIER}-power"
 TRACKER_ENERGY_UID = f"{UNKNOWN_SOURCE_TRACKER_IDENTIFIER}-energy"
+TRACKER_METER_UID = (
+    f"{TEST_LOCATION_HILO_ID}-{UNKNOWN_SOURCE_TRACKER_IDENTIFIER}-energy-meter"
+)
+OTHER_LOCATION_TRACKER_METER_UID = (
+    f"{OTHER_LOCATION_HILO_ID}-{UNKNOWN_SOURCE_TRACKER_IDENTIFIER}-energy-meter"
+)
+
+
+@pytest.fixture
+def expected_lingering_timers() -> bool:
+    """utility_meter doesn't cancel its scheduled meter resets when HA stops."""
+    return True
 
 
 def _issue_id(entry: MockConfigEntry) -> str:
@@ -371,6 +388,56 @@ async def test_fix_flow_disables_option_removes_entries_and_reloads(
         )
     )
     assert issue_registry.async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_fix_flow_removes_only_the_tracker_meters(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+    mock_api: MagicMock,
+) -> None:
+    """The repair flow removes this location's tracker meters and no others."""
+    assert await async_setup_component(hass, "repairs", {})
+    assert await async_setup_component(hass, "utility_meter", {})
+    other_location_meter = entity_registry.async_get_or_create(
+        Platform.SENSOR,
+        "utility_meter",
+        f"{OTHER_LOCATION_TRACKER_METER_UID}_low",
+        suggested_object_id="other_location_tracker_low",
+    )
+    _enable_tracker(hass, mock_config_entry, **{CONF_GENERATE_ENERGY_METERS: True})
+
+    with patch_hilo_setup([Platform.SENSOR], mock_api):
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+        tracker_meter_entity_ids = [
+            entity_id
+            for entity_id, entry in entity_registry.entities.items()
+            if entry.unique_id.startswith(TRACKER_METER_UID)
+        ]
+        assert f"select.{UNKNOWN_SOURCE_TRACKER_UTILITY_METER}" in (
+            tracker_meter_entity_ids
+        )
+        assert f"sensor.{UNKNOWN_SOURCE_TRACKER_UTILITY_METER}_low" in (
+            tracker_meter_entity_ids
+        )
+
+        flow_manager = repairs_flow_manager(hass)
+        assert flow_manager is not None
+        issue_id = _issue_id(mock_config_entry)
+        result = await flow_manager.async_init(
+            DOMAIN, context={"issue_id": issue_id}, data={"issue_id": issue_id}
+        )
+        await flow_manager.async_configure(result["flow_id"], user_input={})
+        await hass.async_block_till_done()
+
+    assert not [
+        entity_id
+        for entity_id in tracker_meter_entity_ids
+        if entity_registry.async_get(entity_id)
+    ]
+    assert entity_registry.async_get(other_location_meter.entity_id)
+    assert entity_registry.async_get("select.thermostat_1_hilo_energy")
 
 
 async def test_unload_preserves_issue_and_remove_deletes_issue(
